@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>VR 連線測試</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 16px/1.6 system-ui, sans-serif; }
+  #info { position: fixed; left: 16px; top: 16px; max-width: 560px; background: rgba(0,0,0,.7); padding: 12px 16px; border-radius: 8px; }
+  #info b { color: #7fd; }
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js","three/addons/":"./lib/three/jsm/"}}</script>
+</head>
+<body>
+<div id="info">
+  <b>VR 連線測試頁</b>（只有一個旋轉方塊，幾乎不吃效能）<br>
+  按右下角「ENTER VR」。<br>
+  ・頭盔裡看得到彩色方塊 → 電腦和頭盔正常，問題在主網頁的效能。<br>
+  ・頭盔裡仍顯示「網頁沒有回應」 → 問題在電腦設定（顯示卡、SteamVR、串流），不是網頁內容。<br>
+  <span id="st">狀態：等待中</span><pre id="lg" style="margin:8px 0 0;font:13px/1.5 monospace;color:#ffd27f;white-space:pre-wrap"></pre>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const st = document.getElementById('st');
+const lgEl = document.getElementById('lg'); const T0 = performance.now();
+const lg = (m) => { lgEl.textContent += `[${((performance.now() - T0) / 1000).toFixed(1)}s] ${m}\n`; };
+window.addEventListener('error', (e) => lg('錯誤：' + e.message));
+window.addEventListener('unhandledrejection', (e) => lg('錯誤：' + (e.reason && e.reason.message || e.reason)));
+if (!navigator.xr) lg('瀏覽器沒有 WebXR'); else navigator.xr.isSessionSupported('immersive-vr').then((ok) => lg('支援 immersive-vr：' + ok), (e) => lg('isSessionSupported 失敗：' + e.message));
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#203040');
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 100);
+camera.position.set(0, 1.6, 0);
+scene.add(new THREE.HemisphereLight('#ffffff', '#445566', 2));
+scene.add(new THREE.GridHelper(20, 20, '#88aaff', '#335'));
+const cube = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshNormalMaterial());
+cube.position.set(0, 1.5, -1.5);
+scene.add(cube);
+
+const gl = renderer.getContext();
+const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '未知';
+let frames = 0, t0 = performance.now();
+renderer.xr.addEventListener('sessionstart', () => { const ss = renderer.xr.getSession(); lg('進入 VR（' + (ss.environmentBlendMode || '') + '）'); ss.addEventListener('visibilitychange', () => lg('VR 畫面狀態：' + ss.visibilityState)); st.textContent = '狀態：已進入 VR，等待畫面…　顯示卡：' + gpu; frames = 0; t0 = performance.now(); });
+renderer.xr.addEventListener('sessionend', () => { lg(`離開 VR，共收到 ${frames} 格畫面`); st.textContent = '狀態：已離開 VR'; });
+st.textContent = '狀態：等待中　瀏覽器使用的顯示卡：' + gpu;
+
+renderer.setAnimationLoop((t) => {
+  cube.rotation.x = t / 1000; cube.rotation.y = t / 700;
+  renderer.render(scene, camera);
+  if (renderer.xr.isPresenting) {
+    frames++; if (frames === 1) lg('收到第一格 VR 畫面'); if (frames === 300) lg('已收到 300 格畫面');
+    const s = (performance.now() - t0) / 1000;
+    if (s > 1) st.textContent = `狀態：VR 中，平均 ${(frames / s).toFixed(0)} fps　顯示卡：${gpu}`;
+  }
+});
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+</script>
+</body>
+</html>
