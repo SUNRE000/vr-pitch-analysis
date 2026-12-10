@@ -826,15 +826,16 @@ for(let i=0;i<2;i++){const c=renderer.xr.getController(i);
   const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,-1)]),new THREE.LineBasicMaterial({color:'#7fc0ff'}));line.scale.z=5;c.add(line);c.userData.line=line;
   c.addEventListener('selectstart',()=>onXRSelect(c));rig.add(c);controllers.push(c)}
 function xrHit(c){tmpM.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(tmpM);
-  return ray.intersectObjects([menu.m,...pads.filter(p=>p.visible),...shownPicks()],false)[0]}
+  return ray.intersectObjects([...(globalThis.VRW?VRW.meshes():[]),menu.m,...pads.filter(p=>p.visible),...shownPicks()],false)[0]}
 function menuBtnAt(uv){const x=uv.x*1024,y=(1-uv.y)*700;return MB.findIndex(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)}
 function onXRSelect(c){if(help3.m.visible){help3.m.visible=false;return}const h=xrHit(c);if(!h)return;
+  if(h.object.userData.vrw){VRW.click(h);return}
   if(h.object===menu.m){const i=menuBtnAt(h.uv);if(i>=0){MB[i].act();log('VR 選單',MB[i].label());drawMenu()}}
   else if(h.object.userData.view)setView(h.object.userData.view);
   else if(h.object.userData.p)select(h.object.userData.p.id,'VR 手把選取')}
 function stepRank(d){const list=pitches.filter(p=>p.pass&&p.score!==null).sort((a,b)=>b.score-a.score);if(!list.length)return;
   const i=list.findIndex(p=>p.id===state.selected);select(list[((i<0?-1:i)+d+list.length)%list.length].id,'瀏覽排行')}
-function review(v){if(!state.selected)return;const rv=state.reviews.get(state.selected)||{};rv.verdict=v;state.reviews.set(state.selected,rv);log('複查',`#${state.selected} ${v==='dispute'?'確認有爭議':'判決合理'}`);renderDetails();renderReviews();drawMenu()}
+function review(v){if(!state.selected)return;const rv=state.reviews.get(state.selected)||{};rv.verdict=v;state.reviews.set(state.selected,rv);log('複查',`#${state.selected} ${v==='dispute'?'確認有爭議':'判決合理'}`);renderDetails();renderReviews();drawMenu();globalThis.VRW?.dirty()}
 
 /* ========== 更新 ========== */
 function applyVisibility(){
@@ -860,7 +861,7 @@ function applyVisibility(){
   document.getElementById('countTxt').textContent=`${list.length} / ${pitches.length} 球${state.heat?'　熱度圖':''}`;
   renderLegend(list);
 }
-function refresh(){applyVisibility();renderRank();renderDetails();draw2d();drawMenu();drawCard3();renderTimeline()}
+function refresh(){applyVisibility();renderRank();renderDetails();draw2d();drawMenu();drawCard3();renderTimeline();globalThis.VRW?.dirty()}
 function select(id,how='選取'){state.selected=id;rebuildSelection();refresh();startReplay();log(how,`#${id}`);tourHook(id)}
 function clearSel(){if(autoplay)stopAuto();state.selected=null;rebuildSelection();refresh();replay=null;replayBall.visible=false;setPauseLabel()}
 
@@ -1100,11 +1101,11 @@ renderer.xr.addEventListener('sessionstart',()=>{
   const s=renderer.xr.getSession(),ar=s.environmentBlendMode&&s.environmentBlendMode!=='opaque';
   if(ar){scene.background=null;scene.fog=null;envGroup.visible=false}
   if(!sel()){const t=pitches.filter(p=>p.pass&&p.score!==null).sort((a,b)=>b.score-a.score)[0];if(t)select(t.id,'進入 XR 自動選取')}
-  document.getElementById('loop').checked=true;menu.m.visible=true;card3.m.visible=true;help3.m.visible=true;pads.forEach(p=>p.visible=true);
+  document.getElementById('loop').checked=true;menu.m.visible=true;card3.m.visible=false;VRW.show(true);help3.m.visible=true;pads.forEach(p=>p.visible=true);
   placeRig(ar||curView==='overview'?'umpire':curView);drawMenu();log('進入',ar?'AR':'VR');
 });
 renderer.xr.addEventListener('sessionend',()=>{scene.background=BG;scene.fog=DOME2?null:new THREE.Fog('#1b1e24',170,520);envGroup.visible=true;
-  menu.m.visible=false;card3.m.visible=false;help3.m.visible=false;pads.forEach(p=>p.visible=false);rig.position.set(0,0,0);rig.rotation.set(0,0,0);setView(curView,true);log('離開 XR')});
+  menu.m.visible=false;card3.m.visible=false;VRW.show(false);help3.m.visible=false;pads.forEach(p=>p.visible=false);rig.position.set(0,0,0);rig.rotation.set(0,0,0);setView(curView,true);log('離開 XR')});
 
 /* ========== 主迴圈 ========== */
 function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();draw2d()}
@@ -1138,7 +1139,7 @@ renderer.setAnimationLoop(()=>{MX.tick(performance.now(),replay?(replay.paused?0
   if(renderer.xr.isPresenting){
     for(const c of controllers){const h=xrHit(c);c.userData.line.scale.z=h?h.distance:5;
       const hb=h&&h.object===menu.m?menuBtnAt(h.uv):-1;if(c===controllers[1]||hb>=0){if(hb!==hoverBtn){hoverBtn=hb;drawMenu()}}}
-    if(p){card3.m.position.set(p.px+(p.px>0?0.4:-0.4),p.pz+0.3,ZP+0.05);camera.getWorldPosition(camW);card3.m.lookAt(camW.x,card3.m.position.y,camW.z)}
+    VRW.update();
   }else controls.update();
   fadeFigures();
   renderer.render(scene,camera);
@@ -1386,7 +1387,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){if(tour)endTour('略過');in
 const help3=panel(900,500,0.8);help3.m.position.set(0.1,1.45,-1.0);help3.m.visible=false;rig.add(help3.m);
 {const g=help3.c.getContext('2d');rr(g,4,4,892,492,28);g.fillStyle='rgba(9,16,26,0.96)';g.fill();g.strokeStyle='#1fe0c0';g.lineWidth=4;g.stroke();
  g.fillStyle='#1fe0c0';g.font=`bold 44px ${FONT}`;g.fillText('VR 操作說明',36,76);g.fillStyle='#f3f7fa';g.font=`30px ${FONT}`;
- ['① 手把指向球，按扳機選取','② 左前方的面板可以切換視角、重播、暫停','③ 指向地面的綠色圓圈，按扳機瞬間移動','④ 選到的球旁邊會出現資訊卡，紅色標籤是爭議判定'].forEach((t,i)=>g.fillText(t,36,150+i*62));
+ ['① 手把指向球或視窗，按扳機選取','② 左搖桿前後左右移動，右搖桿左右轉向','③ 握把鍵按住視窗可以拖曳，標題列可展開／收起','④ 身旁有資訊卡、2D 分析、時間軸、語言查詢','⑤ 指向地面的綠色圓圈，按扳機瞬間移動'].forEach((t,i)=>g.fillText(t,36,140+i*56));
  g.fillStyle='#ffa24a';g.font=`bold 32px ${FONT}`;g.fillText('按一下扳機關閉這張說明',36,440);help3.t.needsUpdate=true}
 
 /* ========== 自適應版面：底部工具列→時間軸→圖例與 2D 視窗，互不重疊 ========== */
@@ -1414,6 +1415,208 @@ function layout(){
 addEventListener('resize',layout);
 {const ro=new ResizeObserver(()=>layout());['legend','timeline','bc','pop2d','br'].forEach(id=>ro.observe(document.getElementById(id)))}
 if(innerWidth<760){document.getElementById('legend').classList.add('mini')}
+
+/* ========== VR 浮動視窗（資訊卡、2D 分析、時間軸、語言查詢）與搖桿移動 ========== */
+const VRW=(()=>{
+  const hud=new THREE.Group();hud.visible=false;rig.add(hud);
+  const PX=1/1800,HDR=64,wins=[];
+  const C={bg:'rgba(9,16,26,0.94)',line:'#1fe0c0',txt:'#eaf2ff',sub:'#8fa6c8',org:'#ffa24a',red:'#ff5a5a',blue:'#4f8dff',btn:'#172436',btnOn:'#1fe0c0'};
+  const F=(s,b)=>`${b?'bold ':''}${s}px ${FONT}`;
+  const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return{c,t,g:c.getContext('2d')}};
+  function wrap(g,t,x,y,mw,lh,maxL=99){let line='',n=0;for(const ch of [...String(t)]){const tl=line+ch;if(g.measureText(tl).width>mw&&line){if(++n>=maxL){g.fillText(line.slice(0,-1)+'…',x,y);return y+lh}g.fillText(line,x,y);y+=lh;line=ch}else line=tl}if(line){g.fillText(line,x,y);y+=lh}return y}
+  function btn(g,R,x,y,w,h,label,on,act,fs=26){rr(g,x,y,w,h,12);g.fillStyle=on?C.btnOn:C.btn;g.fill();g.strokeStyle='rgba(255,255,255,0.15)';g.lineWidth=2;g.stroke();
+    g.fillStyle=on?'#061018':C.txt;let s=fs;do{g.font=F(s,1);s-=2}while(s>14&&g.measureText(label).width>w-14);g.textAlign='center';g.fillText(label,x+w/2,y+h/2+s*0.38);g.textAlign='left';R(x,y,w,h,act)}
+
+  function win(o){
+    const grp=new THREE.Group(),H=mk(o.w,HDR),B=mk(o.w,o.h),mw=o.w*PX;
+    const hm=new THREE.Mesh(new THREE.PlaneGeometry(mw,HDR*PX),new THREE.MeshBasicMaterial({map:H.t,transparent:true,side:THREE.DoubleSide}));hm.position.y=-HDR*PX/2;
+    const bg=new THREE.PlaneGeometry(mw,o.h*PX);bg.translate(0,-o.h*PX/2,0);
+    const bm=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({map:B.t,transparent:true,side:THREE.DoubleSide}));bm.position.y=-HDR*PX-0.004;
+    grp.add(hm,bm);hud.add(grp);
+    const V={...o,grp,H,B,hm,bm,open:o.open!==false,usedH:o.h,regs:[],hregs:[]};
+    hm.userData.vrw=V;hm.userData.part='h';bm.userData.vrw=V;bm.userData.part='b';
+    wins.push(V);place(V);return V}
+  function place(V){const [a,h,r,tilt]=V.arc,ar=a*Math.PI/180;V.grp.position.set(Math.sin(ar)*r,h,-Math.cos(ar)*r);V.grp.rotation.set(tilt||0,-ar,0,'YXZ')}
+  function drawHead(V){const g=V.H.g,w=V.w;V.hregs=[];const R=(x,y,ww,hh,act)=>V.hregs.push({x,y,w:ww,h:hh,act});
+    g.clearRect(0,0,w,HDR);rr(g,2,2,w-4,HDR-4,14);g.fillStyle='rgba(12,22,36,0.97)';g.fill();g.strokeStyle=C.line;g.lineWidth=3;g.stroke();
+    g.fillStyle=C.line;g.font=F(30,1);g.fillText(V.open?'▾':'▸',18,43);g.fillStyle=C.txt;let t=V.title();g.font=F(30,1);while(g.measureText(t).width>w-230&&t.length>4)t=t.slice(0,-2);g.fillText(t,52,43);
+    R(0,0,w-170,HDR,()=>toggle(V));
+    btn(g,R,w-158,8,70,48,'⟲',false,()=>place(V),28);btn(g,R,w-80,8,70,48,V.open?'－':'＋',false,()=>toggle(V),28);V.H.t.needsUpdate=true}
+  function drawBody(V){const g=V.B.g,w=V.w;V.regs=[];const R=(x,y,ww,hh,act)=>V.regs.push({x,y,w:ww,h:hh,act});
+    g.clearRect(0,0,w,V.h);const used=Math.min(V.h,Math.max(60,Math.ceil(V.draw(g,w,R)+20)));V.usedH=used;
+    g.globalCompositeOperation='destination-over';rr(g,2,2,w-4,used-4,18);g.fillStyle=C.bg;g.fill();g.globalCompositeOperation='source-over';
+    rr(g,2,2,w-4,used-4,18);g.strokeStyle='rgba(31,224,192,0.55)';g.lineWidth=3;g.stroke();
+    const r=used/V.h;V.B.t.repeat.set(1,r);V.B.t.offset.set(0,1-r);V.bm.scale.y=r;V.B.t.needsUpdate=true}
+  function redraw(V){drawHead(V);if(V.open)drawBody(V);V.bm.visible=V.open}
+  function toggle(V){V.open=!V.open;redraw(V);log('VR 視窗',(V.open?'展開 ':'收起 ')+V.title())}
+
+  /* ---- 資訊卡 ---- */
+  function meterV(g,x,y,w,label,v,lo,hi,unit,rgg,fmt){g.fillStyle=C.sub;g.font=F(26);g.fillText(label,x,y+34);g.fillStyle='#ffb347';g.font=F(44,1);g.fillText(fmt(v),x+80,y+38);
+    const vw=g.measureText(fmt(v)).width;g.fillStyle=C.sub;g.font=F(24);g.fillText(unit,x+92+vw,y+38);
+    const by=y+56,k=u=>x+w*Math.min(1,Math.max(0,(u-lo)/(hi-lo)));g.fillStyle='#22324a';g.fillRect(x,by,w,16);g.fillStyle='rgba(255,255,255,0.14)';g.fillRect(k(rgg[0]),by,k(rgg[1])-k(rgg[0]),16);
+    const gr=g.createLinearGradient(x,0,x+w,0);gr.addColorStop(0,C.blue);gr.addColorStop(1,'#ffb347');g.fillStyle=gr;g.fillRect(x,by,k(v)-x,16);
+    g.fillStyle=C.sub;g.font=F(20);g.fillText(lo,x,by+42);g.textAlign='center';g.fillText(`常見範圍 ${rgg[0]}–${rgg[1]}`,(k(rgg[0])+k(rgg[1]))/2,by+42);g.textAlign='right';g.fillText(hi,x+w,by+42);g.textAlign='left';return y+120}
+  function section(g,R,y,w,title,info,open,act){rr(g,24,y,w-48,62,12);g.fillStyle=C.btn;g.fill();g.fillStyle=C.txt;g.font=F(28,1);g.fillText((open?'▾ ':'▸ ')+title,44,y+42);
+    g.fillStyle=C.sub;g.font=F(22);g.textAlign='right';g.fillText(info,w-44,y+40);g.textAlign='left';R(24,y,w-48,62,act);return y+78}
+  function drawInfo(g,w,R){const p=sel();
+    if(!p){g.fillStyle=C.sub;g.font=F(30);g.fillText('用手把指向場上的球，按扳機選取',30,70);return 100}
+    const G=GAME.game,off=p.top?G.away:G.home,mism=p.isCalled&&(p.called==='S')!==p.ruleS;let y=62;
+    g.fillStyle=C.txt;g.font=F(46,1);g.fillText(`${ctx.inning(p)}　${ctx.count(p)}`,30,y);y+=44;
+    g.fillStyle=C.sub;g.font=F(28);g.fillText(`${ctx.outs(p)}　${ctx.runners(p)}`,30,y);y+=52;
+    g.fillStyle=C.txt;g.font=F(34,1);g.fillText(`${TEAM[G.home]} ${p.hs} : ${p.as} ${TEAM[G.away]}`,30,y);y+=42;
+    g.fillStyle=C.sub;g.font=F(26);g.fillText(`進攻 ${TEAM[off]}（${p.top?'客':'主'}）　打者 ${bName(p)}（${p.stand==='L'?'左打':'右打'}）`,30,y);y+=50;
+    g.fillStyle=C.txt;g.font=F(28);g.fillText(`投手　${pName(p)}（${PITCHER_EN[p.pitcher]}）　${TEAM[pTeam(p)]}`,30,y);
+    if(!p.isCalled){y+=42;g.fillText(`結果　${ctx.result(p)}`,30,y)}
+    if(p.ev){y+=42;g.fillText(`打席結果　${EVENT[p.ev]||p.ev}`,30,y)}
+    if(p.anomaly){y+=42;g.fillStyle=C.org;g.fillText(`異常　同投手同球種 z 分數 ${p.z.toFixed(1)}`,30,y)}
+    y+=26;
+    if(p.isCalled){const box=(x,bw,lb,v,s)=>{g.fillStyle=C.btn;g.fillRect(x,y,bw,104);g.fillStyle=s?'#ef4444':C.blue;g.fillRect(x,y,bw,6);g.fillStyle=C.sub;g.font=F(22);g.fillText(lb,x+16,y+40);g.fillStyle=C.txt;g.font=F(38,1);g.fillText(v,x+16,y+88)};
+      box(30,455,'裁判判定',callTxt(p.called),p.called==='S');box(505,465,'科技判定',p.ruleS?'好球':'壞球',p.ruleS);y+=104;
+      if(mism){y+=14;g.fillStyle='#ef4444';g.beginPath();g.moveTo(44,y);g.lineTo(254,y);g.lineTo(240,y+50);g.lineTo(30,y+50);g.closePath();g.fill();g.fillStyle='#fff';g.font=F(28,1);g.fillText('爭議判定',76,y+36);y+=50}
+      y+=16}
+    const rg=RANGE[p.type]||[[110,170],[500,3200]];
+    y=meterV(g,30,y,w-60,'球速',p.speed,100,170,'km/h',rg[0],v=>v.toFixed(1));
+    y=meterV(g,30,y,w-60,'轉速',p.spin,0,3200,'rpm',rg[1],v=>String(Math.round(v)));
+    const nR=p.reasons.filter(r=>r!=='沒有明顯的爭議因素').length;
+    y=section(g,R,y,w,'爭議分析',p.score!==null?`${p.score} 分 · 理由 ${nR} 項`:'非判決球',state.dispOpen,()=>{state.dispOpen=!state.dispOpen;renderDetails()});
+    if(state.dispOpen){
+      if(p.isCalled){g.fillStyle=C.sub;g.font=F(22);g.fillText('爭議分數組成（權重 × 分數）',30,y+8);y+=22;
+        [['b','靠近邊界'],['g','裁判與科技差距'],['u','AI 不確定性'],['c','判決不一致']].forEach(([k,n])=>{g.fillStyle=C.txt;g.font=F(24);g.fillText(n,30,y+30);g.fillStyle='#22324a';g.fillRect(260,y+12,560,20);g.fillStyle=C.org;g.fillRect(260,y+12,560*p.comp[k],20);
+          g.textAlign='right';g.fillText((W[k]*p.comp[k]*100/WS).toFixed(0),w-40,y+30);g.textAlign='left';y+=40});
+        g.fillStyle=C.sub;g.font=F(22);g.fillText(`裁判曲線模型估計好球機率 ${(p.pS*100).toFixed(0)}%`,30,y+24);y+=44}
+      g.fillStyle=C.org;g.font=F(26,1);g.fillText('標記理由',30,y+24);y+=40;g.fillStyle=C.txt;g.font=F(24);
+      for(const r of p.reasons)y=wrap(g,'• '+r,30,y+20,w-70,32)-12;y+=16;
+      if(p.similar.length){g.fillStyle=C.org;g.font=F(26,1);g.fillText('相似位置的判決球（點選切換）',30,y+24);y+=36;
+        for(const [q2,d] of p.similar){rr(g,30,y,w-60,46,10);g.fillStyle='#132033';g.fill();g.fillStyle=TYPES[q2.type].color;g.fillRect(40,y+12,22,22);g.fillStyle=C.txt;g.font=F(24);
+          g.fillText(`#${q2.id} ${pName(q2)} ${typeName(q2.type)} · 相距 ${(d*100).toFixed(1)} cm · 判${callTxt(q2.called)}`,74,y+32);R(30,y,w-60,46,()=>select(q2.id,'VR 相似球'));y+=52}}
+      g.fillStyle=C.org;g.font=F(26,1);g.fillText('人工複查',30,y+30);y+=46;const rv=state.reviews.get(p.id);
+      btn(g,R,30,y,(w-80)/2,64,'確認有爭議',rv?.verdict==='dispute',()=>review('dispute'));btn(g,R,50+(w-80)/2,y,(w-80)/2,64,'判決合理',rv?.verdict==='fine',()=>review('fine'));y+=84}
+    y=section(g,R,y,w,'進階資訊','',state.advOpen,()=>{state.advOpen=!state.advOpen;renderDetails()});
+    if(state.advOpen){g.fillStyle=C.org;g.font=F(26,1);g.fillText('AI 球種判定',30,y+24);y+=38;
+      p.probs.forEach(([k,v])=>{g.fillStyle=C.txt;g.font=F(24);g.fillText(typeName(k),30,y+26);g.fillStyle='#22324a';g.fillRect(200,y+10,620,22);g.fillStyle=TYPES[k].color;g.fillRect(200,y+10,620*v,22);g.textAlign='right';g.fillText(`${(v*100).toFixed(0)}%`,w-40,y+28);g.textAlign='left';y+=40});
+      if(!p.aiOk){g.fillStyle=C.org;g.font=F(24);g.fillText(`AI 判定與標記球種（${typeName(p.type)}）不同`,30,y+24);y+=40}
+      const kv=[['進壘位置',`x ${(p.px*100).toFixed(1)} cm · 高 ${(p.pz*100).toFixed(1)} cm`],['好球帶',`${(p.szB*100).toFixed(0)}–${(p.szT*100).toFixed(0)} cm`],
+        ['距邊界',`${p.ruleS?'帶內':'帶外'} ${(Math.abs(p.dRule)*100).toFixed(1)} cm（${{L:'三壘側',R:'一壘側',T:'上緣',B:'下緣'}[p.side]}）`],['位移',`橫 ${(p.pfxx*30.48).toFixed(1)} cm · 縱 ${(p.pfxz*30.48).toFixed(1)} cm`],
+        ['出手點',`x ${(p.rx*30.48).toFixed(0)} cm · 高 ${(p.rz*30.48).toFixed(0)} cm · 距本壘 ${(p.ry*0.3048).toFixed(2)} m`],['飛行時間',`${p.flight.toFixed(3)} 秒（${p.mph} mph）`],['打席',`第 ${p.ab} 打席第 ${p.pn} 球`]];
+      y+=8;for(const [k,v] of kv){g.fillStyle=C.sub;g.font=F(24);g.fillText(k,30,y+26);g.fillStyle=C.txt;y=wrap(g,v,190,y+26,w-230,32)-26+40}
+      if(p.des){g.fillStyle=C.sub;g.font=F(22);y=wrap(g,p.des,30,y+24,w-60,30)}}
+    return y}
+
+  /* ---- 2D 分析 ---- */
+  let tab2=(typeof open2d!=='undefined'&&open2d[0])||'zone';
+  const oc=document.createElement('canvas');Object.defineProperty(oc,'clientWidth',{value:480});Object.defineProperty(oc,'clientHeight',{value:360});
+  function drawZoneV(g,X,Y,cw,chh,R){const s=sel(),B=D2_0,T=(x,z)=>[X+(x-B.x0)/(B.x1-B.x0)*cw,Y+chh-(z-B.z0)/(B.z1-B.z0)*chh];
+    g.fillStyle='#0d1826';g.fillRect(X,Y,cw,chh);
+    if(state.heat){g.globalAlpha=s?0.3:1;const[a1,b1]=T(HM.x0,HM.z1),[a2,b2]=T(HM.x1,HM.z0);g.drawImage(heatCanvas,a1,b1,a2-a1,b2-b1);g.globalAlpha=1}
+    const [top,bot]=currentZone(),Hh=HALFW_FT*FT,[a,b]=T(-Hh,top*FT),[c,d]=T(Hh,bot*FT);g.strokeStyle='#f2f6ff';g.lineWidth=3;g.strokeRect(a,b,c-a,d-b);
+    g.globalAlpha=0.3;for(let i=1;i<3;i++){g.beginPath();g.moveTo(a+(c-a)*i/3,b);g.lineTo(a+(c-a)*i/3,d);g.moveTo(a,b+(d-b)*i/3);g.lineTo(c,b+(d-b)*i/3);g.stroke()}g.globalAlpha=1;
+    if(state.layers.ump){g.setLineDash([12,8]);g.strokeStyle=C.org;g.lineWidth=3;g.beginPath();umpPointsM(top,bot).forEach(([x,z],i)=>{const[P1,P2]=T(x,z);i?g.lineTo(P1,P2):g.moveTo(P1,P2)});g.closePath();g.stroke();g.setLineDash([])}
+    const pts=[];for(const p of pitches){if(!p.pass)continue;const[x,y]=T(p.px,p.pz);if(x<X||x>X+cw||y<Y||y>Y+chh)continue;const col=TYPES[p.type].color;pts.push({x,y,p});
+      g.globalAlpha=s&&p!==s?0.3:1;g.beginPath();g.arc(x,y,p.isCalled?10:6,0,Math.PI*2);if(!p.isCalled||p.called==='S'){g.fillStyle=col;g.fill()}else{g.strokeStyle=col;g.lineWidth=3.5;g.stroke()}
+      if(state.layers.halo&&(p.score??0)>=HALO_T){g.strokeStyle=C.red;g.lineWidth=3;g.beginPath();g.arc(x,y,17,0,Math.PI*2);g.stroke()}}
+    g.globalAlpha=1;if(s){const[x,y]=T(s.px,s.pz);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();g.arc(x,y,22,0,Math.PI*2);g.stroke()}
+    R(X,Y,cw,chh,(mx,my)=>{let best=null,bd=34;for(const h of pts){const dd=Math.hypot(h.x-mx,h.y-my);if(dd<bd){bd=dd;best=h.p}}if(best)select(best.id,'VR 2D 選取')})}
+  function drawCountV(g,X,Y,cw,R){const l=pitches.filter(p=>p.pass),cwid=(cw-90)/4,rh=200;g.font=F(26,1);g.fillStyle=C.sub;
+    for(let b=0;b<4;b++){g.textAlign='center';g.fillText(`${b} 壞`,X+90+cwid*b+cwid/2,Y+30)}g.textAlign='left';
+    for(let s=0;s<3;s++){const yy=Y+50+s*rh;g.fillStyle=C.sub;g.font=F(26,1);g.fillText(`${s} 好`,X,yy+rh/2);
+      for(let b=0;b<4;b++){const c=l.filter(p=>p.b===b&&p.s===s),x=X+90+cwid*b;rr(g,x+4,yy+4,cwid-8,rh-8,10);g.fillStyle='#132033';g.fill();
+        g.fillStyle=C.txt;g.font=F(36,1);g.fillText(c.length,x+18,yy+50);g.fillStyle=C.sub;g.font=F(22);g.fillText('球',x+22+g.measureText(String(c.length)).width*1.6,yy+50);
+        let bx=x+16;const bw=cwid-40;for(const k of TK){const n=c.filter(p=>p.type===k).length;if(!n)continue;g.fillStyle=TYPES[k].color;g.fillRect(bx,yy+70,bw*n/c.length,22);bx+=bw*n/c.length}
+        if(c.length){const top=TK.map(k=>[k,c.filter(p=>p.type===k).length]).sort((a,b2)=>b2[1]-a[1])[0];g.fillStyle=C.txt;g.font=F(22);g.fillText(`${typeName(top[0])} ${pct(top[1]/c.length)}`,x+16,yy+126);
+          g.fillStyle=C.sub;g.font=F(19);g.fillText(`揮空${c.filter(p=>p.desc==='swinging_strike').length} 判好${c.filter(p=>p.called==='S').length} 擊出${c.filter(p=>p.desc==='hit_into_play').length}`,x+16,yy+160)}}}
+    return Y+50+3*rh}
+  function drawBatV(g,X,Y,cw,R){const id=state.batter;let y=Y;
+    if(id==='all'){const colW=(cw-20)/2;BAT_ORDER.forEach((b,i)=>{const x=X+(i%2)*(colW+20),yy=Y+Math.floor(i/2)*92,l=pitches.filter(p=>p.bat===b);
+        rr(g,x,yy,colW,82,10);g.fillStyle='#132033';g.fill();g.fillStyle=C.txt;g.font=F(24,1);let nm=BATTERS[b].name;while(g.measureText(nm).width>colW-30&&nm.length>3)nm=nm.slice(0,-1);g.fillText(nm,x+14,yy+32);
+        g.fillStyle=C.sub;g.font=F(19);g.fillText(`${TEAM[BATTERS[b].team]} · ${BATTERS[b].stand==='L'?'左打':'右打'} · ${l.length} 球`,x+14,yy+64);R(x,yy,colW,82,()=>setBatter(String(b)));y=yy+92});return y}
+    const B=BATTERS[id],l=pitches.filter(p=>String(p.bat)===id),pas=[...new Set(l.map(p=>p.ab))];
+    btn(g,R,X,y,170,56,'← 全部',false,()=>setBatter('all'),24);g.fillStyle=C.txt;g.font=F(30,1);g.fillText(`${B.name}`,X+190,y+40);y+=76;
+    g.fillStyle=C.sub;g.font=F(22);g.fillText(`${B.stand==='L'?'左打':'右打'} · ${pas.length} 打席 · ${l.length} 球　首球：${tally(l.filter(p=>p.pn===1))}`,X,y+10);y+=34;
+    pas.forEach((ab,i)=>{const q2=l.filter(p=>p.ab===ab),last=q2[q2.length-1];g.fillStyle=C.txt;g.font=F(24,1);g.fillText(`第 ${i+1} 打席　${ctx.inning(q2[0])} · 對 ${pName(q2[0])} · ${last.ev?EVENT[last.ev]||last.ev:'打席未完'}`,X,y+28);y+=40;
+      q2.forEach((p,j)=>{const x=X+j*92;rr(g,x,y,84,70,10);g.fillStyle='#132033';g.fill();g.fillStyle=TYPES[p.type].color;g.fillRect(x+8,y+8,68,14);
+        g.strokeStyle=p.id===state.selected?'#fff':(p.isCalled&&(p.called==='S')!==p.ruleS?C.red:'rgba(255,255,255,0.15)');g.lineWidth=p.id===state.selected?4:2;rr(g,x,y,84,70,10);g.stroke();
+        g.fillStyle=C.txt;g.font=F(22,1);g.textAlign='center';g.fillText(`${p.b}-${p.s}`,x+42,y+50);g.textAlign='left';R(x,y,84,70,()=>select(p.id,'VR 對戰卡選球'))});y+=84});
+    return y}
+  function draw2D(g,w,R){const tabs=Object.keys(TAB_NAMES),tw=(w-40-(tabs.length-1)*8)/tabs.length;
+    tabs.forEach((t,i)=>btn(g,R,20+i*(tw+8),16,tw,60,TAB_NAMES[t],t===tab2,()=>{tab2=t;log('VR 2D 圖表',TAB_NAMES[t])},26));
+    const X=20,Y=96,cw=w-40;let y;
+    if(tab2==='zone'){drawZoneV(g,X,Y,cw,cw*0.75,R);y=Y+cw*0.75}
+    else if(tab2==='count')y=drawCountV(g,X,Y,cw,R);
+    else if(tab2==='bat')y=drawBatV(g,X,Y,cw,R);
+    else{const P=PANES[tab2],old=P.body;P.body=oc;try{drawChart(tab2)}finally{P.body=old}
+      const chh=cw*0.75,sx=cw/480,sy=chh/360;g.fillStyle='#0d1826';g.fillRect(X,Y,cw,chh);g.drawImage(oc,X,Y,cw,chh);const hits=P.hits.slice();
+      R(X,Y,cw,chh,(mx,my)=>{const lx=(mx-X)/sx,ly=(my-Y)/sy;let best=null,bd=16;for(const hh of hits){if(hh.seg){if(lx>=hh.x&&lx<=hh.x+hh.w&&ly>=hh.y&&ly<=hh.y+hh.h){best=hh;break}}else{const dd=Math.hypot(hh.x-lx,hh.y-ly);if(dd<bd){bd=dd;best=hh}}}
+        if(best){if(best.p)select(best.p.id,'VR 圖表選球');else setRange(best.seg.a,best.seg.b,'VR 圖表選局')}});y=Y+chh}
+    g.fillStyle=C.sub;g.font=F(22);return wrap(g,NOTES[tab2],20,y+34,w-40,30)}
+
+  /* ---- 時間軸 ---- */
+  let aiMode=false,aiPage=0;const TLR=SEGS.map(s=>abRuns(s.list)),NAB=TLR.reduce((a,r)=>a+r.length,0);
+  function drawTL(g,w,R){let y=14;
+    btn(g,R,20,y,150,60,'全部',!state.range,()=>setRange(null),26);
+    btn(g,R,182,y,210,60,autoplay?'■ 停止':'▶ 播放整場',!!autoplay,()=>playAllBtn.onclick(),26);
+    btn(g,R,404,y,230,60,`AI 觀察（${INSIGHTS.length}）`,aiMode,()=>{aiMode=!aiMode},26);
+    g.fillStyle=C.sub;g.font=F(22);const r=state.range;wrap(g,r?`範圍：第 ${r[0]}–${r[1]} 球（第 ${pitches[r[0]-1].inn}${pitches[r[1]-1].inn!==pitches[r[0]-1].inn?'–'+pitches[r[1]-1].inn:''} 局）`:`全場 ${pitches.length} 球。一格是一個打席：點一下看這個打席（再點換下一球）`,652,y+26,w-672,28,2);
+    y+=84;
+    if(aiMode){const per=5,pages=Math.max(1,Math.ceil(INSIGHTS.length/per));aiPage=Math.min(aiPage,pages-1);
+      INSIGHTS.slice(aiPage*per,aiPage*per+per).forEach(n=>{rr(g,20,y,w-40,76,10);g.fillStyle='#132033';g.fill();g.fillStyle=C.org;g.font=F(22,1);g.fillText(n.kind,36,y+30);
+        g.fillStyle=C.txt;g.font=F(22);wrap(g,n.text,160,y+30,w-200,30,2);R(20,y,w-40,76,()=>setRange(n.a,n.b,'VR AI 觀察'));y+=84});
+      btn(g,R,20,y,120,52,'◀',false,()=>{aiPage=(aiPage-1+pages)%pages},26);btn(g,R,150,y,120,52,'▶',false,()=>{aiPage=(aiPage+1)%pages},26);
+      g.fillStyle=C.sub;g.font=F(22);g.fillText(`${aiPage+1} / ${pages}`,290,y+36);return y+60}
+    const X0=20,cw=(w-40)/NAB,lh=44,ch=110;let k=0;
+    SEGS.forEach((s,i)=>{const runs=TLR[i],x=X0+k*cw,sw=runs.length*cw,first=i===0||SEGS[i-1].inn!==s.inn||SEGS[i-1].list[0].top!==s.list[0].top;
+      g.fillStyle=i%2?'#14243a':'#101d30';g.fillRect(x,y,sw-2,lh);if(first){g.fillStyle=C.txt;g.font=F(20,1);g.fillText(`${s.inn}${s.list[0].top?'上':'下'}`,x+6,y+30)}if(s.mark){g.fillStyle=C.org;g.fillText('◆',x+sw-26,y+30)}
+      R(x,y,sw-2,lh,()=>setRange(s.a,s.b,'VR 時間軸選局'));
+      runs.forEach(run=>{const cx=X0+k*cw,a=run[0].id,b=run[run.length-1].id,inR=!state.range||(b>=state.range[0]&&a<=state.range[1]),any=run.some(p=>p.pass);
+        g.globalAlpha=any&&inR?1:0.22;run.forEach((p,j)=>{g.fillStyle=TYPES[p.type].color;g.fillRect(cx+1+(cw-2)*j/run.length,y+lh+8,(cw-2)/run.length+0.5,ch)});g.globalAlpha=1;
+        if(run.some(isMis)){g.fillStyle=C.red;g.fillRect(cx+1,y+lh+8,cw-2,8)}
+        if(state.selected!=null&&state.selected>=a&&state.selected<=b){g.strokeStyle='#fff';g.lineWidth=4;g.strokeRect(cx+1,y+lh+6,cw-2,ch+4)}
+        R(cx,y+lh+8,cw,ch,()=>pickAB({dataset:{a,b}}));k++})});
+    y+=lh+ch+20;g.fillStyle=C.sub;g.font=F(20);g.fillText('紅色上緣＝含爭議判定　上排點一下只看那一局',20,y+16);return y+24}
+
+  /* ---- 語言查詢 ---- */
+  const QS=[...document.querySelectorAll('#chips [data-q]')].map(b=>[b.textContent.trim(),b.dataset.q]);let qLast='';
+  function drawQ(g,w,R){let y=20;g.fillStyle=C.sub;g.font=F(24);y=wrap(g,'VR 中無法打字，請點選常用查詢（與網頁的語言查詢相同）',24,y+24,w-48,32);y+=6;
+    const bw=(w-60)/2;QS.forEach(([lb,qq],i)=>{btn(g,R,20+(i%2)*(bw+20),y+Math.floor(i/2)*76,bw,64,lb,false,()=>{q.value=qq;runQuery(qq);qLast=document.getElementById('qtoast').textContent},26)});
+    y+=Math.ceil(QS.length/2)*76+10;g.fillStyle=C.org;g.font=F(24,1);g.fillText(`目前篩選 ${pitches.filter(p=>p.pass).length} 球`,24,y+24);y+=40;
+    if(qLast){g.fillStyle=C.txt;g.font=F(22);y=wrap(g,qLast,24,y+20,w-48,30)}return y}
+
+  const info=win({id:'info',w:1000,h:2600,arc:[36,1.78,0.85,0],title:()=>{const p=sel();return p?`#${p.id} ${typeName(p.type)}${p.score!==null?`　爭議 ${p.score}`:'　非判決球'}`:'球的資訊'},draw:drawInfo});
+  const w2=win({id:'2d',w:1000,h:1500,arc:[-80,1.78,0.85,0],title:()=>`2D 分析　${TAB_NAMES[tab2]}`,draw:draw2D});
+  const tl=win({id:'tl',w:1600,h:640,arc:[0,1.0,0.62,-0.75],title:()=>'比賽時間軸',draw:drawTL});
+  const qw=win({id:'q',w:900,h:900,arc:[80,1.6,0.85,0],open:false,title:()=>'語言查詢',draw:drawQ});
+
+  /* ---- 互動 ---- */
+  let dirty=true;const meshes=()=>wins.flatMap(V=>V.open?[V.hm,V.bm]:[V.hm]);
+  function hitRegs(regs,x,y){for(let i=regs.length-1;i>=0;i--){const r=regs[i];if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r}return null}
+  function click(h){const V=h.object.userData.vrw;if(!V)return false;
+    if(h.object.userData.part==='h'){const r=hitRegs(V.hregs,h.uv.x*V.w,(1-h.uv.y)*HDR);if(r)r.act()}
+    else{const x=h.uv.x*V.w,y=(1-h.uv.y)*V.usedH,r=hitRegs(V.regs,x,y);if(r)r.act(x,y)}
+    dirty=true;return true}
+  // 握把鍵：拖曳視窗或控制面板到想要的位置
+  const grab=new Map(),_d=new THREE.Vector3(),_m=new THREE.Matrix4();
+  function rayWins(c){_m.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(_m);
+    return ray.intersectObjects([...meshes(),menu.m],false)[0]}
+  for(const c of controllers){
+    c.addEventListener('squeezestart',()=>{if(!hud.visible)return;const h=rayWins(c);if(!h)return;const obj=h.object===menu.m?menu.m:h.object.userData.vrw.grp;grab.set(c,{obj,parent:obj.parent});c.attach(obj)});
+    c.addEventListener('squeezeend',()=>{const g0=grab.get(c);if(!g0)return;g0.parent.attach(g0.obj);grab.delete(c);log('VR 視窗','拖曳')})}
+  // 手把落點游標
+  const dots=controllers.map(c=>{const m=new THREE.Mesh(new THREE.SphereGeometry(0.007,12,8),new THREE.MeshBasicMaterial({color:'#7fc0ff',depthTest:false}));m.renderOrder=998;m.visible=false;scene.add(m);return m});
+  // 搖桿：左手前後左右移動，右手左右轉向（每次 30°）
+  const SPEED=1.6,fwd=new THREE.Vector3(),rgt=new THREE.Vector3(),p0=new THREE.Vector3(),p1=new THREE.Vector3();let last=performance.now(),snapLock=false;
+  function snap(dir){camera.getWorldPosition(p0);rig.rotation.y+=dir*Math.PI/6;rig.updateMatrixWorld(true);camera.getWorldPosition(p1);rig.position.x+=p0.x-p1.x;rig.position.z+=p0.z-p1.z}
+  function locomotion(dt){const s=renderer.xr.getSession();if(!s)return;
+    for(const src of s.inputSources){const gp=src.gamepad;if(!gp||!gp.axes)continue;const a=gp.axes,x=a.length>=4?a[2]:(a[0]||0),y=a.length>=4?a[3]:(a[1]||0);
+      if(src.handedness==='left'){if(Math.hypot(x,y)>0.15){camera.getWorldDirection(fwd);fwd.y=0;if(fwd.lengthSq()<1e-6)continue;fwd.normalize();rgt.set(-fwd.z,0,fwd.x);
+          rig.position.addScaledVector(fwd,-y*SPEED*dt).addScaledVector(rgt,x*SPEED*dt)}}
+      else if(src.handedness==='right'){if(Math.abs(x)>0.7&&!snapLock){snapLock=true;snap(x>0?-1:1)}else if(Math.abs(x)<0.3)snapLock=false}}}
+  function update(){const now=performance.now(),dt=Math.min(0.1,(now-last)/1000);last=now;if(!hud.visible)return;
+    locomotion(dt);
+    if(dirty){dirty=false;wins.forEach(redraw)}
+    controllers.forEach((c,i)=>{const hh=rayWins(c);dots[i].visible=!!hh;if(hh)dots[i].position.copy(hh.point)})}
+  function show(on){hud.visible=on;dots.forEach(d=>d.visible=false);if(on){dirty=true;last=performance.now()}else{for(const [c,g0] of grab){g0.parent.attach(g0.obj)}grab.clear()}}
+  return {meshes,click,update,show,dirty:()=>{dirty=true},wins}
+})();
+globalThis.VRW=VRW;
 
 setView('umpire',true);
 refresh();
