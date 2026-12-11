@@ -482,7 +482,7 @@ const sel=()=>state.selected?pitches[state.selected-1]:null;
 /* ========== 場景 ========== */
 const stage=document.getElementById('stage');
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,logarithmicDepthBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.xr.enabled=true;const LITE=/[?&]lite/.test(location.search);if(LITE){state.crowd=0;renderer.xr.setFramebufferScaleFactor(0.7)}stage.appendChild(renderer.domElement);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.xr.enabled=true;const LITE=/[?&]lite/.test(location.search);if(LITE){state.crowd=0}renderer.xr.setFoveation(0);stage.appendChild(renderer.domElement);
 const scene=new THREE.Scene(),BG=new THREE.Color('#070d16');scene.background=BG;scene.fog=new THREE.Fog('#070d16',40,110);
 const camera=new THREE.PerspectiveCamera(55,1,0.05,400);
 const rig=new THREE.Group();rig.add(camera);scene.add(rig);
@@ -829,7 +829,7 @@ function xrHit(c){tmpM.identity().extractRotation(c.matrixWorld);ray.ray.origin.
   return ray.intersectObjects([...(globalThis.VRW?VRW.meshes():[]),menu.m,...pads.filter(p=>p.visible),...shownPicks()],false)[0]}
 function menuBtnAt(uv){const x=uv.x*1024,y=(1-uv.y)*700;return MB.findIndex(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)}
 function onXRSelect(c){if(help3.m.visible){help3.m.visible=false;return}const h=xrHit(c);if(!h)return;
-  if(h.object.userData.vrw){VRW.click(h);return}
+  if(h.object.userData.vrw){VRW.click(h,c);return}
   if(h.object===menu.m){const i=menuBtnAt(h.uv);if(i>=0){MB[i].act();log('VR 選單',MB[i].label());drawMenu()}}
   else if(h.object.userData.view)setView(h.object.userData.view);
   else if(h.object.userData.p)select(h.object.userData.p.id,'VR 手把選取')}
@@ -1147,7 +1147,7 @@ renderer.setAnimationLoop(()=>{MX.tick(performance.now(),replay?(replay.paused?0
 /* ========== 打者、分段、AI 觀察 ========== */
 const BATTERS={},BAT_ORDER=[];
 for(const p of pitches){if(!BATTERS[p.bat]){BATTERS[p.bat]={name:'打者 '+p.bat,stand:p.stand,team:p.top?GAME.game.away:GAME.game.home};BAT_ORDER.push(p.bat)}
-  if(p.des){const m=p.des.match(/^(.+?) (?:grounds|singles|doubles|triples|homers|lines|flies|pops|strikes|called|walks|hit by|reaches|sacrifice|bunts)/);if(m)BATTERS[p.bat].name=m[1]}}
+  if(p.des){const m=p.des.replace(/^.*?challenged[^:]*:\s*/,'').match(/^(.+?) (?:grounds|singles|doubles|triples|homers|lines|flies|pops|strikes|called|walks|hit by|reaches|sacrifice|bunts)/);if(m)BATTERS[p.bat].name=m[1]}}
 const bName=p=>BATTERS[p.bat].name;
 const SEGS=[];for(const p of pitches){const l=SEGS[SEGS.length-1];if(l&&l.inn===p.inn&&l.pit===p.pitcher){l.b=p.id;l.list.push(p)}else SEGS.push({inn:p.inn,pit:p.pitcher,a:p.id,b:p.id,list:[p]})}
 const share=(l,k)=>l.length?l.filter(p=>p.type===k).length/l.length:0,meanOf=(l,f)=>l.reduce((s,p)=>s+f(p),0)/l.length,pct=v=>Math.round(v*100)+'%';
@@ -1387,7 +1387,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){if(tour)endTour('略過');in
 const help3=panel(900,500,0.8);help3.m.position.set(0.1,1.45,-1.0);help3.m.visible=false;rig.add(help3.m);
 {const g=help3.c.getContext('2d');rr(g,4,4,892,492,28);g.fillStyle='rgba(9,16,26,0.96)';g.fill();g.strokeStyle='#1fe0c0';g.lineWidth=4;g.stroke();
  g.fillStyle='#1fe0c0';g.font=`bold 44px ${FONT}`;g.fillText('VR 操作說明',36,76);g.fillStyle='#f3f7fa';g.font=`30px ${FONT}`;
- ['① 手把指向球或視窗，按扳機選取','② 左搖桿前後左右移動，右搖桿左右轉向','③ 握把鍵按住視窗可以拖曳，標題列可展開／收起','④ 身旁有資訊卡、2D 分析、時間軸、語言查詢','⑤ 指向地面的綠色圓圈，按扳機瞬間移動'].forEach((t,i)=>g.fillText(t,36,140+i*56));
+ ['① 手把指向球或視窗，按扳機選取','② 左搖桿前後左右移動，右搖桿左右轉向','③ 扳機按住標題列可拖曳視窗，在時間軸上拖曳可選多球','④ 右上「2D 分析圖表」可同時開多張圖表','⑤ 指向地面的綠色圓圈，按扳機瞬間移動'].forEach((t,i)=>g.fillText(t,36,140+i*56));
  g.fillStyle='#ffa24a';g.font=`bold 32px ${FONT}`;g.fillText('按一下扳機關閉這張說明',36,440);help3.t.needsUpdate=true}
 
 /* ========== 自適應版面：底部工具列→時間軸→圖例與 2D 視窗，互不重疊 ========== */
@@ -1419,32 +1419,37 @@ if(innerWidth<760){document.getElementById('legend').classList.add('mini')}
 /* ========== VR 浮動視窗（資訊卡、2D 分析、時間軸、語言查詢）與搖桿移動 ========== */
 const VRW=(()=>{
   const hud=new THREE.Group();hud.visible=false;rig.add(hud);
-  const PX=1/1800,HDR=64,wins=[];
+  let V_cur=null;const PX=1/1800,HDR=64,wins=[],S=1.5,RAD=0.95,ANISO=renderer.capabilities.getMaxAnisotropy();
   const C={bg:'rgba(9,16,26,0.94)',line:'#1fe0c0',txt:'#eaf2ff',sub:'#8fa6c8',org:'#ffa24a',red:'#ff5a5a',blue:'#4f8dff',btn:'#172436',btnOn:'#1fe0c0'};
   const F=(s,b)=>`${b?'bold ':''}${s}px ${FONT}`;
-  const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return{c,t,g:c.getContext('2d')}};
+  const mk=(w,h)=>{const c=document.createElement('canvas');c.width=Math.round(w*S);c.height=Math.round(h*S);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=ANISO;return{c,t,g:c.getContext('2d')}};
+  // 曲面：把平面沿半徑 RAD 的圓柱彎曲，像曲面螢幕
+  function bend(geo){const a=geo.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),th=x/RAD;a.setX(i,RAD*Math.sin(th));a.setZ(i,a.getZ(i)+RAD*(1-Math.cos(th)))}a.needsUpdate=true;geo.computeBoundingSphere();return geo}
   function wrap(g,t,x,y,mw,lh,maxL=99){let line='',n=0;for(const ch of [...String(t)]){const tl=line+ch;if(g.measureText(tl).width>mw&&line){if(++n>=maxL){g.fillText(line.slice(0,-1)+'…',x,y);return y+lh}g.fillText(line,x,y);y+=lh;line=ch}else line=tl}if(line){g.fillText(line,x,y);y+=lh}return y}
   function btn(g,R,x,y,w,h,label,on,act,fs=26){rr(g,x,y,w,h,12);g.fillStyle=on?C.btnOn:C.btn;g.fill();g.strokeStyle='rgba(255,255,255,0.15)';g.lineWidth=2;g.stroke();
     g.fillStyle=on?'#061018':C.txt;let s=fs;do{g.font=F(s,1);s-=2}while(s>14&&g.measureText(label).width>w-14);g.textAlign='center';g.fillText(label,x+w/2,y+h/2+s*0.38);g.textAlign='left';R(x,y,w,h,act)}
 
   function win(o){
     const grp=new THREE.Group(),H=mk(o.w,HDR),B=mk(o.w,o.h),mw=o.w*PX;
-    const hm=new THREE.Mesh(new THREE.PlaneGeometry(mw,HDR*PX),new THREE.MeshBasicMaterial({map:H.t,transparent:true,side:THREE.DoubleSide}));hm.position.y=-HDR*PX/2;
-    const bg=new THREE.PlaneGeometry(mw,o.h*PX);bg.translate(0,-o.h*PX/2,0);
-    const bm=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({map:B.t,transparent:true,side:THREE.DoubleSide}));bm.position.y=-HDR*PX-0.004;
+    const seg=Math.max(8,Math.round(o.w/40));
+    const hm=new THREE.Mesh(bend(new THREE.PlaneGeometry(mw,HDR*PX,seg,1)),new THREE.MeshBasicMaterial({map:H.t,transparent:true,side:THREE.DoubleSide,depthWrite:false}));hm.position.y=-HDR*PX/2;hm.renderOrder=990;
+    const bg=new THREE.PlaneGeometry(mw,o.h*PX,seg,1);bg.translate(0,-o.h*PX/2,0);bend(bg);
+    const bm=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({map:B.t,transparent:true,side:THREE.DoubleSide,depthWrite:false}));bm.position.y=-HDR*PX-0.004;bm.renderOrder=989;
     grp.add(hm,bm);hud.add(grp);
     const V={...o,grp,H,B,hm,bm,open:o.open!==false,usedH:o.h,regs:[],hregs:[]};
     hm.userData.vrw=V;hm.userData.part='h';bm.userData.vrw=V;bm.userData.part='b';
     wins.push(V);place(V);return V}
   function place(V){const [a,h,r,tilt]=V.arc,ar=a*Math.PI/180;V.grp.position.set(Math.sin(ar)*r,h,-Math.cos(ar)*r);V.grp.rotation.set(tilt||0,-ar,0,'YXZ')}
+  const _c=new THREE.Vector3(),_q=new THREE.Quaternion();
+  function faceUser(V){camera.getWorldPosition(_c);const gp=V.grp.getWorldPosition(new THREE.Vector3());_c.y=gp.y;V.grp.lookAt(_c);if(V.arc[3])V.grp.rotateX(V.arc[3])}
   function drawHead(V){const g=V.H.g,w=V.w;V.hregs=[];const R=(x,y,ww,hh,act)=>V.hregs.push({x,y,w:ww,h:hh,act});
-    g.clearRect(0,0,w,HDR);rr(g,2,2,w-4,HDR-4,14);g.fillStyle='rgba(12,22,36,0.97)';g.fill();g.strokeStyle=C.line;g.lineWidth=3;g.stroke();
-    g.fillStyle=C.line;g.font=F(30,1);g.fillText(V.open?'▾':'▸',18,43);g.fillStyle=C.txt;let t=V.title();g.font=F(30,1);while(g.measureText(t).width>w-230&&t.length>4)t=t.slice(0,-2);g.fillText(t,52,43);
-    R(0,0,w-170,HDR,()=>toggle(V));
-    btn(g,R,w-158,8,70,48,'⟲',false,()=>place(V),28);btn(g,R,w-80,8,70,48,V.open?'－':'＋',false,()=>toggle(V),28);V.H.t.needsUpdate=true}
-  function drawBody(V){const g=V.B.g,w=V.w;V.regs=[];const R=(x,y,ww,hh,act)=>V.regs.push({x,y,w:ww,h:hh,act});
-    g.clearRect(0,0,w,V.h);const used=Math.min(V.h,Math.max(60,Math.ceil(V.draw(g,w,R)+20)));V.usedH=used;
-    g.globalCompositeOperation='destination-over';rr(g,2,2,w-4,used-4,18);g.fillStyle=C.bg;g.fill();g.globalCompositeOperation='source-over';
+    g.setTransform(S,0,0,S,0,0);g.clearRect(0,0,w,HDR);rr(g,2,2,w-4,HDR-4,14);g.fillStyle='rgba(12,22,36,0.97)';g.fill();g.strokeStyle=C.line;g.lineWidth=3;g.stroke();
+    const nb0=V.closable?3:2;g.fillStyle=C.line;g.font=F(30,1);g.fillText(V.open?'▾':'▸',18,43);g.fillStyle=C.txt;let t=V.title();g.font=F(30,1);while(g.measureText(t).width>w-70-nb0*78&&t.length>4)t=t.slice(0,-2);g.fillText(t,52,43);
+    const nb=V.closable?3:2,bx=w-8-nb*78;R(0,0,bx,HDR,()=>toggle(V));V.hregs[0].title=true;
+    btn(g,R,bx+6,8,70,48,'⟲',false,()=>{place(V)},28);btn(g,R,bx+84,8,70,48,V.open?'－':'＋',false,()=>toggle(V),28);if(V.closable)btn(g,R,bx+162,8,70,48,'✕',false,()=>V.onClose(),26);V.H.t.needsUpdate=true}
+  function drawBody(V){const g=V.B.g,w=V.w;V.regs=[];V_cur=V;const R=(x,y,ww,hh,act,ex)=>V.regs.push({x,y,w:ww,h:hh,act,...(ex||{})});
+    g.setTransform(S,0,0,S,0,0);g.clearRect(0,0,w,V.h);const used=Math.min(V.h,Math.max(60,Math.ceil(V.draw(g,w,R)+20)));V.usedH=used;
+    g.globalCompositeOperation='destination-over';rr(g,2,2,w-4,used-4,18);g.fillStyle=V.bgc||C.bg;g.fill();g.globalCompositeOperation='source-over';
     rr(g,2,2,w-4,used-4,18);g.strokeStyle='rgba(31,224,192,0.55)';g.lineWidth=3;g.stroke();
     const r=used/V.h;V.B.t.repeat.set(1,r);V.B.t.offset.set(0,1-r);V.bm.scale.y=r;V.B.t.needsUpdate=true}
   function redraw(V){drawHead(V);if(V.open)drawBody(V);V.bm.visible=V.open}
@@ -1503,10 +1508,9 @@ const VRW=(()=>{
     return y}
 
   /* ---- 2D 分析 ---- */
-  let tab2=(typeof open2d!=='undefined'&&open2d[0])||'zone';
   const oc=document.createElement('canvas');Object.defineProperty(oc,'clientWidth',{value:480});Object.defineProperty(oc,'clientHeight',{value:360});
   function drawZoneV(g,X,Y,cw,chh,R){const s=sel(),B=D2_0,T=(x,z)=>[X+(x-B.x0)/(B.x1-B.x0)*cw,Y+chh-(z-B.z0)/(B.z1-B.z0)*chh];
-    g.fillStyle='#0d1826';g.fillRect(X,Y,cw,chh);
+    g.fillStyle='rgba(13,24,38,0.35)';g.fillRect(X,Y,cw,chh);
     if(state.heat){g.globalAlpha=s?0.3:1;const[a1,b1]=T(HM.x0,HM.z1),[a2,b2]=T(HM.x1,HM.z0);g.drawImage(heatCanvas,a1,b1,a2-a1,b2-b1);g.globalAlpha=1}
     const [top,bot]=currentZone(),Hh=HALFW_FT*FT,[a,b]=T(-Hh,top*FT),[c,d]=T(Hh,bot*FT);g.strokeStyle='#f2f6ff';g.lineWidth=3;g.strokeRect(a,b,c-a,d-b);
     g.globalAlpha=0.3;for(let i=1;i<3;i++){g.beginPath();g.moveTo(a+(c-a)*i/3,b);g.lineTo(a+(c-a)*i/3,d);g.moveTo(a,b+(d-b)*i/3);g.lineTo(c,b+(d-b)*i/3);g.stroke()}g.globalAlpha=1;
@@ -1519,7 +1523,7 @@ const VRW=(()=>{
   function drawCountV(g,X,Y,cw,R){const l=pitches.filter(p=>p.pass),cwid=(cw-90)/4,rh=200;g.font=F(26,1);g.fillStyle=C.sub;
     for(let b=0;b<4;b++){g.textAlign='center';g.fillText(`${b} 壞`,X+90+cwid*b+cwid/2,Y+30)}g.textAlign='left';
     for(let s=0;s<3;s++){const yy=Y+50+s*rh;g.fillStyle=C.sub;g.font=F(26,1);g.fillText(`${s} 好`,X,yy+rh/2);
-      for(let b=0;b<4;b++){const c=l.filter(p=>p.b===b&&p.s===s),x=X+90+cwid*b;rr(g,x+4,yy+4,cwid-8,rh-8,10);g.fillStyle='#132033';g.fill();
+      for(let b=0;b<4;b++){const c=l.filter(p=>p.b===b&&p.s===s),x=X+90+cwid*b;rr(g,x+4,yy+4,cwid-8,rh-8,10);g.fillStyle='rgba(19,32,51,0.6)';g.fill();
         g.fillStyle=C.txt;g.font=F(36,1);g.fillText(c.length,x+18,yy+50);g.fillStyle=C.sub;g.font=F(22);g.fillText('球',x+22+g.measureText(String(c.length)).width*1.6,yy+50);
         let bx=x+16;const bw=cwid-40;for(const k of TK){const n=c.filter(p=>p.type===k).length;if(!n)continue;g.fillStyle=TYPES[k].color;g.fillRect(bx,yy+70,bw*n/c.length,22);bx+=bw*n/c.length}
         if(c.length){const top=TK.map(k=>[k,c.filter(p=>p.type===k).length]).sort((a,b2)=>b2[1]-a[1])[0];g.fillStyle=C.txt;g.font=F(22);g.fillText(`${typeName(top[0])} ${pct(top[1]/c.length)}`,x+16,yy+126);
@@ -1527,28 +1531,43 @@ const VRW=(()=>{
     return Y+50+3*rh}
   function drawBatV(g,X,Y,cw,R){const id=state.batter;let y=Y;
     if(id==='all'){const colW=(cw-20)/2;BAT_ORDER.forEach((b,i)=>{const x=X+(i%2)*(colW+20),yy=Y+Math.floor(i/2)*92,l=pitches.filter(p=>p.bat===b);
-        rr(g,x,yy,colW,82,10);g.fillStyle='#132033';g.fill();g.fillStyle=C.txt;g.font=F(24,1);let nm=BATTERS[b].name;while(g.measureText(nm).width>colW-30&&nm.length>3)nm=nm.slice(0,-1);g.fillText(nm,x+14,yy+32);
+        rr(g,x,yy,colW,82,10);g.fillStyle='rgba(19,32,51,0.6)';g.fill();g.fillStyle=C.txt;g.font=F(24,1);let nm=BATTERS[b].name;while(g.measureText(nm).width>colW-30&&nm.length>3)nm=nm.slice(0,-1);g.fillText(nm,x+14,yy+32);
         g.fillStyle=C.sub;g.font=F(19);g.fillText(`${TEAM[BATTERS[b].team]} · ${BATTERS[b].stand==='L'?'左打':'右打'} · ${l.length} 球`,x+14,yy+64);R(x,yy,colW,82,()=>setBatter(String(b)));y=yy+92});return y}
     const B=BATTERS[id],l=pitches.filter(p=>String(p.bat)===id),pas=[...new Set(l.map(p=>p.ab))];
     btn(g,R,X,y,170,56,'← 全部',false,()=>setBatter('all'),24);g.fillStyle=C.txt;g.font=F(30,1);g.fillText(`${B.name}`,X+190,y+40);y+=76;
     g.fillStyle=C.sub;g.font=F(22);g.fillText(`${B.stand==='L'?'左打':'右打'} · ${pas.length} 打席 · ${l.length} 球　首球：${tally(l.filter(p=>p.pn===1))}`,X,y+10);y+=34;
     pas.forEach((ab,i)=>{const q2=l.filter(p=>p.ab===ab),last=q2[q2.length-1];g.fillStyle=C.txt;g.font=F(24,1);g.fillText(`第 ${i+1} 打席　${ctx.inning(q2[0])} · 對 ${pName(q2[0])} · ${last.ev?EVENT[last.ev]||last.ev:'打席未完'}`,X,y+28);y+=40;
-      q2.forEach((p,j)=>{const x=X+j*92;rr(g,x,y,84,70,10);g.fillStyle='#132033';g.fill();g.fillStyle=TYPES[p.type].color;g.fillRect(x+8,y+8,68,14);
-        g.strokeStyle=p.id===state.selected?'#fff':(p.isCalled&&(p.called==='S')!==p.ruleS?C.red:'rgba(255,255,255,0.15)');g.lineWidth=p.id===state.selected?4:2;rr(g,x,y,84,70,10);g.stroke();
-        g.fillStyle=C.txt;g.font=F(22,1);g.textAlign='center';g.fillText(`${p.b}-${p.s}`,x+42,y+50);g.textAlign='left';R(x,y,84,70,()=>select(p.id,'VR 對戰卡選球'))});y+=84});
+      q2.forEach((p,j)=>{const x=X+(j%7)*92,yy2=y+Math.floor(j/7)*80;rr(g,x,yy2,84,70,10);g.fillStyle='rgba(19,32,51,0.6)';g.fill();g.fillStyle=TYPES[p.type].color;g.fillRect(x+8,yy2+8,68,14);
+        g.strokeStyle=p.id===state.selected?'#fff':(p.isCalled&&(p.called==='S')!==p.ruleS?C.red:'rgba(255,255,255,0.15)');g.lineWidth=p.id===state.selected?4:2;rr(g,x,yy2,84,70,10);g.stroke();
+        g.fillStyle=C.txt;g.font=F(22,1);g.textAlign='center';g.fillText(`${p.b}-${p.s}`,x+42,yy2+50);g.textAlign='left';R(x,yy2,84,70,()=>select(p.id,'VR 對戰卡選球'))});y+=Math.ceil(q2.length/7)*80+4});
     return y}
-  function draw2D(g,w,R){const tabs=Object.keys(TAB_NAMES),tw=(w-40-(tabs.length-1)*8)/tabs.length;
-    tabs.forEach((t,i)=>btn(g,R,20+i*(tw+8),16,tw,60,TAB_NAMES[t],t===tab2,()=>{tab2=t;log('VR 2D 圖表',TAB_NAMES[t])},26));
-    const X=20,Y=96,cw=w-40;let y;
-    if(tab2==='zone'){drawZoneV(g,X,Y,cw,cw*0.75,R);y=Y+cw*0.75}
-    else if(tab2==='count')y=drawCountV(g,X,Y,cw,R);
-    else if(tab2==='bat')y=drawBatV(g,X,Y,cw,R);
-    else{const P=PANES[tab2],old=P.body;P.body=oc;try{drawChart(tab2)}finally{P.body=old}
-      const chh=cw*0.75,sx=cw/480,sy=chh/360;g.fillStyle='#0d1826';g.fillRect(X,Y,cw,chh);g.drawImage(oc,X,Y,cw,chh);const hits=P.hits.slice();
-      R(X,Y,cw,chh,(mx,my)=>{const lx=(mx-X)/sx,ly=(my-Y)/sy;let best=null,bd=16;for(const hh of hits){if(hh.seg){if(lx>=hh.x&&lx<=hh.x+hh.w&&ly>=hh.y&&ly<=hh.y+hh.h){best=hh;break}}else{const dd=Math.hypot(hh.x-lx,hh.y-ly);if(dd<bd){bd=dd;best=hh}}}
-        if(best){if(best.p)select(best.p.id,'VR 圖表選球');else setRange(best.seg.a,best.seg.b,'VR 圖表選局')}});y=Y+chh}
-    g.fillStyle=C.sub;g.font=F(22);return wrap(g,NOTES[tab2],20,y+34,w-40,30)}
-
+  function drawChartV(t,g,w,R){const X=16,Y=14,cw=w-32;let y;
+    if(t==='zone'){drawZoneV(g,X,Y,cw,cw*0.75,R);y=Y+cw*0.75}
+    else if(t==='count')y=drawCountV(g,X,Y,cw,R);
+    else if(t==='bat')y=drawBatV(g,X,Y,cw,R);
+    else{const P=PANES[t],old=P.body;P.body=oc;const hadDpr=Object.prototype.hasOwnProperty.call(window,'devicePixelRatio');
+      try{window.devicePixelRatio=3;drawChart(t)}finally{P.body=old;if(!hadDpr)delete window.devicePixelRatio}
+      const chh=cw*0.75,sx=cw/480,sy=chh/360;g.fillStyle='rgba(13,24,38,0.35)';g.fillRect(X,Y,cw,chh);g.drawImage(oc,X,Y,cw,chh);const hits=P.hits.slice();
+      const near=(mx,my,byX)=>{const lx=(mx-X)/sx,ly=(my-Y)/sy;let best=null,bd=byX?1e9:16;for(const hh of hits){if(hh.seg){if(!byX&&lx>=hh.x&&lx<=hh.x+hh.w&&ly>=hh.y&&ly<=hh.y+hh.h){return hh}}else{const dd=byX?Math.abs(hh.x-lx):Math.hypot(hh.x-lx,hh.y-ly);if(dd<bd){bd=dd;best=hh}}}return best};
+      const r0={x:X,y:Y,w:cw,h:chh,act:(mx,my)=>{const best=near(mx,my,false);if(best){if(best.p)select(best.p.id,'VR 圖表選球');else setRange(best.seg.a,best.seg.b,'VR 圖表選局')}}};
+      if(t==='velo')r0.pick=(mx,my)=>{const b2=near(mx,my,true);return b2&&b2.p?b2.p.id:null};
+      R(r0.x,r0.y,r0.w,r0.h,r0.act,{pick:r0.pick});
+      if(t==='velo'&&V_cur.dragSel){const [a1,b1]=V_cur.dragSel,xs=hits.filter(hh=>hh.p&&hh.p.id>=a1&&hh.p.id<=b1).map(hh=>X+hh.x*sx);if(xs.length){const x0=Math.min(...xs),x1=Math.max(...xs);g.fillStyle='rgba(31,224,192,0.22)';g.fillRect(x0-6,Y,x1-x0+12,chh);g.strokeStyle=C.line;g.lineWidth=3;g.strokeRect(x0-6,Y,x1-x0+12,chh)}}
+      y=Y+chh}
+    g.fillStyle=C.sub;g.font=F(22);y=wrap(g,NOTES[t],16,y+34,w-32,30);
+    if(t==='velo'){g.fillStyle=C.org;g.font=F(22,1);y=wrap(g,'按住扳機橫向拖曳，可一次選取一段投球',16,y+4,w-32,30)}return y}
+  // 圖表視窗：可同時開多個
+  const SLOTS=[[-15,1.78],[15,1.78],[-15,1.34],[15,1.34],[-74,1.65],[74,1.65]],charts=new Map();
+  let open2=(()=>{try{return JSON.parse(localStorage.getItem('vr2d'))||['zone','velo']}catch(e){return ['zone','velo']}})();
+  const save2=()=>{try{localStorage.setItem('vr2d',JSON.stringify([...charts.keys()]))}catch(e){}};
+  function openChart(t){if(charts.has(t))return;const used=new Set([...charts.values()].map(V=>V.slot)),slot=SLOTS.findIndex((_,i)=>!used.has(i));
+    const sl=SLOTS[slot<0?0:slot],V=win({id:'c_'+t,w:780,h:1100,arc:[sl[0],sl[1],RAD,0],title:()=>`2D　${TAB_NAMES[t]}`,draw:(g,w,R)=>drawChartV(t,g,w,R),closable:true,bgc:'rgba(9,16,26,0.5)'});
+    V.slot=slot;V.onClose=()=>closeChart(t);charts.set(t,V);redraw(V);save2();dirty=true}
+  function closeChart(t){const V=charts.get(t);if(!V)return;hud.remove(V.grp);[V.hm,V.bm].forEach(m=>{m.geometry.dispose();m.material.dispose()});V.H.t.dispose();V.B.t.dispose();
+    wins.splice(wins.indexOf(V),1);charts.delete(t);save2();dirty=true;log('VR 2D 圖表','關閉 '+TAB_NAMES[t])}
+  function drawLauncher(g,w,R){g.fillStyle=C.sub;g.font=F(22);let y=wrap(g,'點選開啟或關閉圖表，可同時開多張；按住標題列拖曳移動',20,32,w-40,30);y+=8;
+    const ks=Object.keys(TAB_NAMES),bw=(w-52)/3;ks.forEach((t,i)=>btn(g,R,20+(i%3)*(bw+6),y+Math.floor(i/3)*72,bw,62,TAB_NAMES[t],charts.has(t),()=>{charts.has(t)?closeChart(t):openChart(t);log('VR 2D 圖表',TAB_NAMES[t])},26));
+    return y+2*72}
   /* ---- 時間軸 ---- */
   let aiMode=false,aiPage=0;const TLR=SEGS.map(s=>abRuns(s.list)),NAB=TLR.reduce((a,r)=>a+r.length,0);
   function drawTL(g,w,R){let y=14;
@@ -1570,8 +1589,9 @@ const VRW=(()=>{
         g.globalAlpha=any&&inR?1:0.22;run.forEach((p,j)=>{g.fillStyle=TYPES[p.type].color;g.fillRect(cx+1+(cw-2)*j/run.length,y+lh+8,(cw-2)/run.length+0.5,ch)});g.globalAlpha=1;
         if(run.some(isMis)){g.fillStyle=C.red;g.fillRect(cx+1,y+lh+8,cw-2,8)}
         if(state.selected!=null&&state.selected>=a&&state.selected<=b){g.strokeStyle='#fff';g.lineWidth=4;g.strokeRect(cx+1,y+lh+6,cw-2,ch+4)}
-        R(cx,y+lh+8,cw,ch,()=>pickAB({dataset:{a,b}}));k++})});
-    y+=lh+ch+20;g.fillStyle=C.sub;g.font=F(20);g.fillText('紅色上緣＝含爭議判定　上排點一下只看那一局',20,y+16);return y+24}
+        R(cx,y+lh+8,cw,ch,()=>pickAB({dataset:{a,b}}),{pick:()=>[a,b]});k++})});
+    if(tl.dragSel){let k2=0;const [d0,d1]=tl.dragSel;SEGS.forEach((s2,i)=>TLR[i].forEach(run=>{const a=run[0].id,b=run[run.length-1].id;if(b>=d0&&a<=d1){g.fillStyle='rgba(31,224,192,0.35)';g.fillRect(X0+k2*cw,y+lh+4,cw,ch+8)}k2++}))}
+    y+=lh+ch+20;g.fillStyle=C.sub;g.font=F(20);g.fillText('紅色上緣＝含爭議判定　上排點一下只看那一局　按住扳機左右拖曳＝一次選多個打席',20,y+16);return y+24}
 
   /* ---- 語言查詢 ---- */
   const QS=[...document.querySelectorAll('#chips [data-q]')].map(b=>[b.textContent.trim(),b.dataset.q]);let qLast='';
@@ -1580,25 +1600,37 @@ const VRW=(()=>{
     y+=Math.ceil(QS.length/2)*76+10;g.fillStyle=C.org;g.font=F(24,1);g.fillText(`目前篩選 ${pitches.filter(p=>p.pass).length} 球`,24,y+24);y+=40;
     if(qLast){g.fillStyle=C.txt;g.font=F(22);y=wrap(g,qLast,24,y+20,w-48,30)}return y}
 
-  const info=win({id:'info',w:1000,h:2600,arc:[36,1.78,0.85,0],title:()=>{const p=sel();return p?`#${p.id} ${typeName(p.type)}${p.score!==null?`　爭議 ${p.score}`:'　非判決球'}`:'球的資訊'},draw:drawInfo});
-  const w2=win({id:'2d',w:1000,h:1500,arc:[-80,1.78,0.85,0],title:()=>`2D 分析　${TAB_NAMES[tab2]}`,draw:draw2D});
-  const tl=win({id:'tl',w:1600,h:640,arc:[0,1.0,0.62,-0.75],title:()=>'比賽時間軸',draw:drawTL});
-  const qw=win({id:'q',w:900,h:900,arc:[80,1.6,0.85,0],open:false,title:()=>'語言查詢',draw:drawQ});
+  const info=win({id:'info',w:1000,h:2400,arc:[-46,1.8,RAD,0],title:()=>{const p=sel();return p?`#${p.id} ${typeName(p.type)}${p.score!==null?`　爭議 ${p.score}`:'　非判決球'}`:'球的資訊'},draw:drawInfo});
+  const launch=win({id:'2d',w:760,h:400,arc:[44,1.8,RAD,0],title:()=>'2D 分析圖表',draw:drawLauncher});
+  const tl=win({id:'tl',w:1600,h:640,arc:[0,0.96,0.7,-0.75],title:()=>'比賽時間軸',draw:drawTL});
+  const qw=win({id:'q',w:900,h:900,arc:[44,1.5,RAD,0],open:false,title:()=>'語言查詢',draw:drawQ});
 
   /* ---- 互動 ---- */
   let dirty=true;const meshes=()=>wins.flatMap(V=>V.open?[V.hm,V.bm]:[V.hm]);
   function hitRegs(regs,x,y){for(let i=regs.length-1;i>=0;i--){const r=regs[i];if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r}return null}
-  function click(h){const V=h.object.userData.vrw;if(!V)return false;
-    if(h.object.userData.part==='h'){const r=hitRegs(V.hregs,h.uv.x*V.w,(1-h.uv.y)*HDR);if(r)r.act()}
-    else{const x=h.uv.x*V.w,y=(1-h.uv.y)*V.usedH,r=hitRegs(V.regs,x,y);if(r)r.act(x,y)}
-    dirty=true;return true}
+  const drags=new Map(),_w=new THREE.Vector3();
+  function regAt(V,part,uv){return part==='h'?hitRegs(V.hregs,uv.x*V.w,(1-uv.y)*HDR):hitRegs(V.regs,uv.x*V.w,(1-uv.y)*V.usedH)}
+  function pickAt(c,V){const hh=rayWins(c);if(!hh||hh.object!==V.bm)return null;const x=hh.uv.x*V.w,y=(1-hh.uv.y)*V.usedH,r=hitRegs(V.regs,x,y);return r&&r.pick?r.pick(x,y):null}
+  // 按下扳機：標題列＝拖曳視窗；時間軸／球速圖＝拖曳選範圍；其他立即點選
+  function press(h,c){const V=h.object.userData.vrw;if(!V)return false;const part=h.object.userData.part,r=regAt(V,part,h.uv);
+    if(part==='h'&&r&&r.title){drags.set(c,{kind:'move',V,r,parent:V.grp.parent,start:c.getWorldPosition(new THREE.Vector3())});c.attach(V.grp);return true}
+    if(part==='b'&&r&&r.pick){const x=h.uv.x*V.w,y=(1-h.uv.y)*V.usedH,v=r.pick(x,y);if(v!=null){const a0=Array.isArray(v)?v[0]:v,b0=Array.isArray(v)?v[1]:v;drags.set(c,{kind:'range',V,r,x,y,a0,b0,last:null});return true}}
+    if(r)r.act(h.uv.x*V.w,(1-h.uv.y)*(part==='h'?HDR:V.usedH));dirty=true;return true}
+  function release(c){const d=drags.get(c);if(!d)return;drags.delete(c);
+    if(d.kind==='move'){d.parent.attach(d.V.grp);const moved=c.getWorldPosition(_w).distanceTo(d.start)>0.03;if(moved){faceUser(d.V);log('VR 視窗','拖曳 '+d.V.title())}else d.r.act()}
+    else{const sel2=d.V.dragSel;d.V.dragSel=null;if(sel2&&(sel2[0]!==d.a0||sel2[1]!==d.b0))setRange(sel2[0],sel2[1],'VR 拖曳選取');else d.r.act(d.x,d.y)}
+    dirty=true}
+  function dragTick(){for(const [c,d] of drags){if(d.kind!=='range')continue;const v=pickAt(c,d.V);if(v==null)continue;const a1=Array.isArray(v)?v[0]:v,b1=Array.isArray(v)?v[1]:v,key=a1+'-'+b1;if(key===d.last)continue;d.last=key;
+      d.V.dragSel=[Math.min(d.a0,a1),Math.max(d.b0,b1)];redraw(d.V)}}
+  function click(h,c){return press(h,c)}
   // 握把鍵：拖曳視窗或控制面板到想要的位置
   const grab=new Map(),_d=new THREE.Vector3(),_m=new THREE.Matrix4();
   function rayWins(c){_m.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(_m);
     return ray.intersectObjects([...meshes(),menu.m],false)[0]}
   for(const c of controllers){
     c.addEventListener('squeezestart',()=>{if(!hud.visible)return;const h=rayWins(c);if(!h)return;const obj=h.object===menu.m?menu.m:h.object.userData.vrw.grp;grab.set(c,{obj,parent:obj.parent});c.attach(obj)});
-    c.addEventListener('squeezeend',()=>{const g0=grab.get(c);if(!g0)return;g0.parent.attach(g0.obj);grab.delete(c);log('VR 視窗','拖曳')})}
+    c.addEventListener('squeezeend',()=>{const g0=grab.get(c);if(!g0)return;g0.parent.attach(g0.obj);grab.delete(c);const V=wins.find(w0=>w0.grp===g0.obj);if(V)faceUser(V);log('VR 視窗','拖曳')});
+    c.addEventListener('selectend',()=>release(c))}
   // 手把落點游標
   const dots=controllers.map(c=>{const m=new THREE.Mesh(new THREE.SphereGeometry(0.007,12,8),new THREE.MeshBasicMaterial({color:'#7fc0ff',depthTest:false}));m.renderOrder=998;m.visible=false;scene.add(m);return m});
   // 搖桿：左手前後左右移動，右手左右轉向（每次 30°）
@@ -1609,12 +1641,17 @@ const VRW=(()=>{
       if(src.handedness==='left'){if(Math.hypot(x,y)>0.15){camera.getWorldDirection(fwd);fwd.y=0;if(fwd.lengthSq()<1e-6)continue;fwd.normalize();rgt.set(-fwd.z,0,fwd.x);
           rig.position.addScaledVector(fwd,-y*SPEED*dt).addScaledVector(rgt,x*SPEED*dt)}}
       else if(src.handedness==='right'){if(Math.abs(x)>0.7&&!snapLock){snapLock=true;snap(x>0?-1:1)}else if(Math.abs(x)<0.3)snapLock=false}}}
+  let fitted=false;
   function update(){const now=performance.now(),dt=Math.min(0.1,(now-last)/1000);last=now;if(!hud.visible)return;
+    if(!fitted&&camera.position.y>0.5){fitted=true;const dy=Math.max(-0.6,Math.min(0.3,camera.position.y-1.6));hud.position.y=dy;menu.m.position.y=0.98+dy}
     locomotion(dt);
-    if(dirty){dirty=false;wins.forEach(redraw)}
+    dragTick();if(dirty){dirty=false;wins.forEach(redraw)}
     controllers.forEach((c,i)=>{const hh=rayWins(c);dots[i].visible=!!hh;if(hh)dots[i].position.copy(hh.point)})}
-  function show(on){hud.visible=on;dots.forEach(d=>d.visible=false);if(on){dirty=true;last=performance.now()}else{for(const [c,g0] of grab){g0.parent.attach(g0.obj)}grab.clear()}}
-  return {meshes,click,update,show,dirty:()=>{dirty=true},wins}
+  let opened=false;
+  function show(on){hud.visible=on;dots.forEach(d=>d.visible=false);if(on){const ar=-40*Math.PI/180;menu.m.position.set(Math.sin(ar)*0.62,0.98,-Math.cos(ar)*0.62);menu.m.rotation.set(-0.7,-ar,0,'YXZ');
+      fitted=false;hud.position.y=0;
+      if(!opened){opened=true;open2.forEach(t=>TAB_NAMES[t]&&openChart(t))}dirty=true;last=performance.now()}else{for(const [c,g0] of grab){g0.parent.attach(g0.obj)}grab.clear()}}
+  return {meshes,click,update,show,dirty:()=>{dirty=true},wins,charts,openChart,closeChart,release}
 })();
 globalThis.VRW=VRW;
 
