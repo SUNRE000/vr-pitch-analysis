@@ -348,8 +348,11 @@ function sdBox(x,y,hx,hy){const dx=Math.abs(x)-hx,dy=Math.abs(y)-hy;return Math.
 const sig=x=>1/(1+Math.exp(-x));
 const pitches=GAME.pitches.map(r=>{
   const p={...r,type:r.pt,pitcher:r.pit,mph:r.spd,speed:r.spd*1.609344,flight:r.T,px:r.px*FT,pz:r.pz*FT,szT:r.szt*FT,szB:r.szb*FT,err:ERR_NOM};
-  const xe=r.rx+r.vx*r.T+0.5*r.ax*r.T*r.T, ze=r.rz+r.vz*r.T+0.5*r.az*r.T*r.T;
-  p.cx=r.px-xe;p.cz=r.pz-ze;
+  const tAt=y=>(-Math.sqrt(r.vy*r.vy+2*r.ay*(y-50))-r.vy)/r.ay; // Kagan (2009)：vy=-√(vy0²+2ay(y−y0))，t=(vy−vy0)/ay
+  const tp=tAt(17/12),tr=Math.min(0,tAt(r.ry));p.tp=tp;p.tr=tr;p.T=tp-tr;p.flight=p.T;
+  p.x0=r.px-r.vx*tp-0.5*r.ax*tp*tp;p.z0=r.pz-r.vz*tp-0.5*r.az*tp*tp;
+  p.dX=r.rx-(p.x0+r.vx*tr+0.5*r.ax*tr*tr);p.dZ=r.rz-(p.z0+r.vz*tr+0.5*r.az*tr*tr);
+  p.vRel=Math.hypot(r.vx+r.ax*tr,r.vy+r.ay*tr,r.vz+r.az*tr)*3600/5280;p.vEnd=Math.hypot(r.vx+r.ax*tp,r.vy+r.ay*tp,r.vz+r.az*tp)*3600/5280;
   p.isCalled=['ball','called_strike','blocked_ball'].includes(r.desc);
   p.called=p.isCalled?(r.desc==='called_strike'?'S':'B'):null;
   p.dFt=sdBox(r.px,r.pz-(r.szt+r.szb)/2,HALFW_FT+BALL_R_FT,(r.szt-r.szb)/2+BALL_R_FT); // 負值＝球有碰到好球帶
@@ -381,7 +384,8 @@ function teamBadge(code,s=28){
   const shield='M3 3H33V20C33 29 25 34 18 37C11 34 3 29 3 20Z';
   if(code==='AUS')return `<svg width="${s}" height="${s*40/36}" viewBox="0 0 36 40" role="img" aria-label="澳洲"><path d="${shield}" fill="#00843d" stroke="#ffcd00" stroke-width="2.5"/>${[[18,10,3.4],[11,17,2.8],[25,16,2.8],[18,26,3.4],[21,19,1.6]].map(([x,y,r])=>`<path d="${star(x,y,r)}" fill="#fff"/>`).join('')}</svg>`;
   return `<svg width="${s}" height="${s*40/36}" viewBox="0 0 36 40" role="img" aria-label="中華台北"><path d="${shield}" fill="#0b3d91" stroke="#e03a3e" stroke-width="2.5"/>${[0,1,2,3,4].map(i=>{const a=-Math.PI/2+i*2*Math.PI/5;return `<circle cx="${(18+5.2*Math.cos(a)).toFixed(2)}" cy="${(18+5.2*Math.sin(a)).toFixed(2)}" r="4.2" fill="#fff"/>`}).join('')}<circle cx="18" cy="18" r="2.6" fill="#e03a3e"/></svg>`}
-function pathAt(p,t){const tau=t*p.T,x=p.rx+p.vx*tau+0.5*p.ax*tau*tau+t*p.cx,y=p.ry+p.vy*tau+0.5*p.ay*tau*tau,z=p.rz+p.vz*tau+0.5*p.az*tau*tau+t*p.cz;
+function pathAt(p,t){const tau=p.tr+t*p.T,y=50+p.vy*tau+0.5*p.ay*tau*tau;let x=p.x0+p.vx*tau+0.5*p.ax*tau*tau,z=p.z0+p.vz*tau+0.5*p.az*tau*tau;
+  if(tau<0){const s=(tau-p.tr)/(-p.tr),w=2*s*s*s-3*s*s+1;x+=w*p.dX;z+=w*p.dZ}
   return new THREE.Vector3(x*FT,z*FT,-y*FT)}
 
 // 裁判模型：以「球心到好球帶（含球半徑）的帶號距離」做邏輯迴歸，資料只有本場的判決球
