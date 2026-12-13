@@ -1101,7 +1101,7 @@ renderer.xr.addEventListener('sessionstart',()=>{
   const s=renderer.xr.getSession(),ar=s.environmentBlendMode&&s.environmentBlendMode!=='opaque';
   if(ar){scene.background=null;scene.fog=null;envGroup.visible=false}
   if(!sel()){const t=pitches.filter(p=>p.pass&&p.score!==null).sort((a,b)=>b.score-a.score)[0];if(t)select(t.id,'進入 XR 自動選取')}
-  document.getElementById('loop').checked=true;menu.m.visible=true;card3.m.visible=false;VRW.show(true);help3.m.visible=true;pads.forEach(p=>p.visible=true);
+  document.getElementById('loop').checked=true;menu.m.visible=true;card3.m.visible=false;help3.m.visible=false;VRW.show(true);pads.forEach(p=>p.visible=true);
   placeRig(ar||curView==='overview'?'umpire':curView);drawMenu();log('進入',ar?'AR':'VR');
 });
 renderer.xr.addEventListener('sessionend',()=>{scene.background=BG;scene.fog=DOME2?null:new THREE.Fog('#1b1e24',170,520);envGroup.visible=true;
@@ -1444,8 +1444,8 @@ const VRW=(()=>{
   const _c=new THREE.Vector3(),_q=new THREE.Quaternion();
   function faceUser(V){camera.getWorldPosition(_c);const gp=V.grp.getWorldPosition(new THREE.Vector3());_c.y=gp.y;V.grp.lookAt(_c);if(V.arc[3])V.grp.rotateX(V.arc[3])}
   function drawHead(V){const g=V.H.g,w=V.w;V.hregs=[];const R=(x,y,ww,hh,act)=>V.hregs.push({x,y,w:ww,h:hh,act});
-    g.setTransform(S,0,0,S,0,0);g.clearRect(0,0,w,HDR);rr(g,2,2,w-4,HDR-4,14);g.fillStyle=V.hdr||'rgba(12,22,36,0.97)';g.fill();g.strokeStyle=C.line;g.lineWidth=3;g.stroke();
-    const nb0=(V.handheld?0:1)+(V.fixed?0:1)+(V.closable?1:0);g.fillStyle=V.hdr?'#061018':C.line;g.font=F(30,1);g.fillText(V.fixed?'■':(V.open?'▾':'▸'),18,43);g.fillStyle=V.hdr?'#061018':C.txt;let t=V.title();g.font=F(30,1);while(g.measureText(t).width>w-70-nb0*78&&t.length>4)t=t.slice(0,-2);g.fillText(t,52,43);
+    g.setTransform(S,0,0,S,0,0);g.clearRect(0,0,w,HDR);rr(g,2,2,w-4,HDR-4,14);g.fillStyle=V.hl?(V.hlOn?'#ffa24a':'#7a4a1c'):(V.hdr||'rgba(12,22,36,0.97)');g.fill();g.strokeStyle=C.line;g.lineWidth=3;g.stroke();
+    const nb0=(V.handheld?0:1)+(V.fixed?0:1)+(V.closable?1:0);const dk=V.hdr||(V.hl&&V.hlOn);g.fillStyle=dk?'#061018':C.line;g.font=F(30,1);g.fillText(V.hl?'▶':(V.fixed?'■':(V.open?'▾':'▸')),18,43);g.fillStyle=dk?'#061018':C.txt;let t=V.title();g.font=F(30,1);while(g.measureText(t).width>w-70-nb0*78&&t.length>4)t=t.slice(0,-2);g.fillText(t,52,43);
     const bl=[];if(!V.handheld)bl.push(['⟲',()=>{place(V)}]);if(!V.fixed)bl.push([V.open?'－':'＋',()=>toggle(V)]);if(V.closable)bl.push(['✕',()=>V.onClose()]);
     const bx=w-8-bl.length*78;R(0,0,bx,HDR,()=>{if(!V.fixed)toggle(V)});V.hregs[0].title=true;bl.forEach(([lb,f],i)=>btn(g,R,bx+6+i*78,8,70,48,lb,false,f,28));V.H.t.needsUpdate=true}
   function drawBody(V){const g=V.B.g,w=V.w;V.regs=[];V_cur=V;const R=(x,y,ww,hh,act,ex)=>V.regs.push({x,y,w:ww,h:hh,act,...(ex||{})});
@@ -1563,9 +1563,9 @@ const VRW=(()=>{
   const save2=()=>{try{localStorage.setItem('vr2d',JSON.stringify([...charts.keys()]))}catch(e){}};
   function openChart(t){if(charts.has(t))return;const used=new Set([...charts.values()].map(V=>V.slot)),slot=SLOTS.findIndex((_,i)=>!used.has(i));
     const sl=SLOTS[slot<0?0:slot],V=win({id:'c_'+t,w:780,h:1100,arc:[sl[0],sl[1],RAD,0],title:()=>`2D　${TAB_NAMES[t]}`,draw:(g,w,R)=>drawChartV(t,g,w,R),closable:true,bgc:'rgba(9,16,26,0.5)'});
-    V.slot=slot;V.onClose=()=>closeChart(t);charts.set(t,V);redraw(V);save2();dirty=true}
+    V.slot=slot;V.onClose=()=>closeChart(t);charts.set(t,V);redraw(V);save2();dirty=true;tutFlag('chart')}
   function closeChart(t){const V=charts.get(t);if(!V)return;hud.remove(V.grp);[V.hm,V.bm].forEach(m=>{m.geometry.dispose();m.material.dispose()});V.H.t.dispose();V.B.t.dispose();
-    wins.splice(wins.indexOf(V),1);charts.delete(t);save2();dirty=true;log('VR 2D 圖表','關閉 '+TAB_NAMES[t])}
+    wins.splice(wins.indexOf(V),1);charts.delete(t);save2();dirty=true;tutFlag('chart');log('VR 2D 圖表','關閉 '+TAB_NAMES[t])}
   function drawLauncher(g,w,R){g.fillStyle=C.txt;g.font=F(26);let y=wrap(g,`點一下開啟／關閉，可同時開多張（已開 ${charts.size} 張）`,24,40,w-48,34);y+=6;
     const ks=Object.keys(TAB_NAMES),bw=(w-60)/3,bh=96;ks.forEach((t,i)=>{const x=20+(i%3)*(bw+10),yy=y+Math.floor(i/3)*(bh+12),on=charts.has(t);
       rr(g,x,yy,bw,bh,16);g.fillStyle=on?C.btnOn:'rgba(31,224,192,0.12)';g.fill();g.strokeStyle=C.line;g.lineWidth=on?4:3;g.stroke();
@@ -1581,8 +1581,8 @@ const VRW=(()=>{
     btn(g,R,20,y,150,60,'全部',!state.range,()=>setRange(null),26);
     btn(g,R,182,y,210,60,autoplay?'■ 停止':'▶ 播放整場',!!autoplay,()=>playAllBtn.onclick(),26);
     btn(g,R,404,y,230,60,`AI 觀察（${INSIGHTS.length}）`,aiMode,()=>{aiMode=!aiMode},26);
-    const nSel=state.pinned.size+(state.selected!=null?1:0);btn(g,R,646,y,250,60,'清除選取',false,()=>{clearSel();setRange(null,null,'VR 清除選取');log('VR 時間軸','清除選取')},26);
-    g.fillStyle=C.sub;g.font=F(22);const r=state.range;wrap(g,r?`已選 ${1+state.extra.length} 段打席、${pitches.filter(p=>p.pass).length} 球；選取 ${nSel} 顆。點其他格可再加入`:`全場 ${pitches.length} 球。點一格加入選取（可點多格或拖曳），再點同一格換下一球`,912,y+26,w-932,28,2);
+    const nSel=state.pinned.size+(state.selected!=null?1:0);btn(g,R,908,y,170,60,'教學',!!tut.on,()=>startTut(),26);btn(g,R,646,y,250,60,'清除選取',false,()=>{clearSel();setRange(null,null,'VR 清除選取');log('VR 時間軸','清除選取');tutFlag('clear')},26);
+    g.fillStyle=C.sub;g.font=F(22);const r=state.range;wrap(g,r?`已選 ${1+state.extra.length} 段打席、${pitches.filter(p=>p.pass).length} 球；選取 ${nSel} 顆。點其他格可再加入`:`全場 ${pitches.length} 球。點一格加入選取（可點多格或拖曳），再點同一格換下一球`,1094,y+26,w-1114,28,2);
     y+=84;
     if(aiMode){const per=5,pages=Math.max(1,Math.ceil(INSIGHTS.length/per));aiPage=Math.min(aiPage,pages-1);
       INSIGHTS.slice(aiPage*per,aiPage*per+per).forEach(n=>{rr(g,20,y,w-40,76,10);g.fillStyle='#132033';g.fill();g.fillStyle=C.org;g.font=F(22,1);g.fillText(n.kind,36,y+30);
@@ -1604,7 +1604,7 @@ const VRW=(()=>{
   /* ---- 語言查詢 ---- */
   const QS=[...document.querySelectorAll('#chips [data-q]')].map(b=>[b.textContent.trim(),b.dataset.q]);let qLast='';
   function drawQ(g,w,R){let y=20;g.fillStyle=C.sub;g.font=F(24);y=wrap(g,'VR 中無法打字，請點選常用查詢（與網頁的語言查詢相同）',24,y+24,w-48,32);y+=6;
-    const bw=(w-60)/2;QS.forEach(([lb,qq],i)=>{btn(g,R,20+(i%2)*(bw+20),y+Math.floor(i/2)*76,bw,64,lb,false,()=>{q.value=qq;runQuery(qq);qLast=document.getElementById('qtoast').textContent},26)});
+    const bw=(w-60)/2;QS.forEach(([lb,qq],i)=>{btn(g,R,20+(i%2)*(bw+20),y+Math.floor(i/2)*76,bw,64,lb,false,()=>{q.value=qq;runQuery(qq);tutFlag('query');qLast=document.getElementById('qtoast').textContent},26)});
     y+=Math.ceil(QS.length/2)*76+10;g.fillStyle=C.org;g.font=F(24,1);g.fillText(`目前篩選 ${pitches.filter(p=>p.pass).length} 球`,24,y+24);y+=40;
     if(qLast){g.fillStyle=C.txt;g.font=F(22);y=wrap(g,qLast,24,y+20,w-48,30)}return y}
 
@@ -1651,7 +1651,7 @@ const VRW=(()=>{
     if(part==='b'&&r&&r.pick){const x=h.uv.x*V.w,y=(1-h.uv.y)*V.usedH,v=r.pick(x,y);if(v!=null){const a0=Array.isArray(v)?v[0]:v,b0=Array.isArray(v)?v[1]:v;drags.set(c,{kind:'range',V,r,x,y,a0,b0,last:null});return true}}
     if(r)r.act(h.uv.x*V.w,(1-h.uv.y)*(part==='h'?HDR:V.usedH));dirty=true;return true}
   function release(c){const d=drags.get(c);if(!d)return;drags.delete(c);
-    if(d.kind==='move'){d.parent.attach(d.V.grp);const moved=c.getWorldPosition(_w).distanceTo(d.start)>0.03;if(moved){faceUser(d.V);log('VR 視窗','拖曳 '+d.V.title())}else d.r.act()}
+    if(d.kind==='move'){d.parent.attach(d.V.grp);const moved=c.getWorldPosition(_w).distanceTo(d.start)>0.03;if(moved){faceUser(d.V);tutFlag('drag');log('VR 視窗','拖曳 '+d.V.title())}else d.r.act()}
     else{const sel2=d.V.dragSel;d.V.dragSel=null;if(sel2&&(sel2[0]!==d.a0||sel2[1]!==d.b0))addRange(sel2[0],sel2[1],'VR 拖曳加選');else d.r.act(d.x,d.y)}
     dirty=true}
   function dragTick(){for(const [c,d] of drags){if(d.kind!=='range')continue;const v=pickAt(c,d.V);if(v==null)continue;const a1=Array.isArray(v)?v[0]:v,b1=Array.isArray(v)?v[1]:v,key=a1+'-'+b1;if(key===d.last)continue;d.last=key;
@@ -1663,7 +1663,7 @@ const VRW=(()=>{
     return ray.intersectObjects([...meshes(),...(menu.m.visible?[menu.m]:[])],false)[0]}
   for(const c of controllers){
     c.addEventListener('squeezestart',()=>{if(!hud.visible)return;const h=rayWins(c);if(!h)return;if(h.object===menu.m||h.object.userData.vrw.handheld)return;const obj=h.object.userData.vrw.grp;grab.set(c,{obj,parent:obj.parent});c.attach(obj)});
-    c.addEventListener('squeezeend',()=>{const g0=grab.get(c);if(!g0)return;g0.parent.attach(g0.obj);grab.delete(c);const V=wins.find(w0=>w0.grp===g0.obj);if(V)faceUser(V);log('VR 視窗','拖曳')});
+    c.addEventListener('squeezeend',()=>{const g0=grab.get(c);if(!g0)return;g0.parent.attach(g0.obj);grab.delete(c);const V=wins.find(w0=>w0.grp===g0.obj);if(V){faceUser(V);tutFlag('drag')}log('VR 視窗','拖曳')});
     c.addEventListener('selectend',()=>release(c))}
   // 手把落點游標
   const dots=controllers.map(c=>{const m=new THREE.Mesh(new THREE.SphereGeometry(0.007,12,8),new THREE.MeshBasicMaterial({color:'#7fc0ff',depthTest:false}));m.renderOrder=998;m.visible=false;scene.add(m);return m});
@@ -1680,7 +1680,7 @@ const VRW=(()=>{
     if(!fitted&&camera.position.y>0.5){fitted=true;const dy=Math.max(-0.6,Math.min(0.3,camera.position.y-1.6));hud.position.y=dy;help3.m.position.set(0,1.5+dy,-0.6)}
     pollButtons();if(menu.m.parent!==leftCtrl())layoutHand();
     locomotion(dt);
-    dragTick();if(dirty){dirty=false;wins.forEach(redraw)}
+    dragTick();tutTick(now);if(dirty){dirty=false;wins.filter(V=>V!==tw).forEach(redraw)}
     controllers.forEach((c,i)=>{const hh=rayWins(c);dots[i].visible=!!hh;if(hh)dots[i].position.copy(hh.point)})}
   // 手把選單：左手 X 鍵＝控制面板，Y 鍵＝語言查詢（再按一次收起）
   for(const c of controllers){c.addEventListener('connected',e=>{c.userData.hand=e.data&&e.data.handedness});c.addEventListener('disconnected',()=>{c.userData.hand=null})}
@@ -1697,12 +1697,58 @@ const VRW=(()=>{
     for(const src of s0.inputSources){if(src.handedness!=='left'||!src.gamepad)continue;const b=src.gamepad.buttons,pr=k=>!!(b[k]&&b[k].pressed),edge=k=>{const now=pr(k),was=prevBtn[k];prevBtn[k]=now;return now&&!was};
       if(b.length>5){if(edge(4)){handOpen.menu=!handOpen.menu;layoutHand();log('VR 手把選單',handOpen.menu?'開啟控制面板':'收起控制面板')}if(edge(5)){handOpen.q=!handOpen.q;layoutHand();dirty=true;log('VR 手把選單',handOpen.q?'開啟語言查詢':'收起語言查詢')}}
       else if(edge(b.length>3?3:2)){const st=(handOpen.menu?1:0)+(handOpen.q?2:0),nx=(st+1)%4;handOpen.menu=!!(nx&1);handOpen.q=!!(nx&2);layoutHand();dirty=true}}}
+  /* ---- VR 教學：一步一步帶新手操作 ---- */
+  const tut={on:false,i:0,flags:new Set(),base:null,done:false,doneAt:0,yaw:null};
+  function tutFlag(f){if(tut.on)tut.flags.add(f)}
+  const TS=[
+    {t:'歡迎來到 VR 投球分析',b:'這個教學大約 2 分鐘，帶你看懂畫面並學會基本操作。每完成一個動作會自動進到下一步，也可以隨時跳過。'},
+    {t:'選一顆球',b:'用右手手把的射線指向場上的任一顆球或軌跡，按下扳機選取。',ok:()=>state.selected!=null&&state.selected!==tut.base.sel},
+    {t:'看記分板',b:'正上方的記分板會顯示選取那一球的比分、局數、B／S／O、球速，以及裁判與科技的判定。看完按「下一步」。',hl:'board'},
+    {t:'移動',b:'推左手搖桿，往前、後、左、右移動看看。',ok:()=>rig.position.distanceTo(tut.base.pos)>0.5},
+    {t:'轉向',b:'把右手搖桿往左或往右推一下，視角會轉 30 度。',ok:()=>Math.abs(rig.rotation.y-tut.base.rot)>0.1},
+    {t:'控制面板',b:'按左手的 X 鍵，控制面板會出現在左手上方，可以切換視角、重播、暫停。用右手射線點按鈕，再按一次 X 就收起。',ok:()=>handOpen.menu,hand:true},
+    {t:'語言查詢',b:'按左手的 Y 鍵打開語言查詢，再用右手點任一個常用查詢試試看。',ok:()=>tut.flags.has('query'),hand:true},
+    {t:'2D 分析圖表',b:'在右邊的「2D 分析圖表」點一個按鈕，開啟或關閉一張圖表。可以同時開好幾張。',ok:()=>tut.flags.has('chart'),hl:'2d'},
+    {t:'一次選多個打席',b:'在下方時間軸點兩個不同的打席，兩段都會被選取。也可以按住扳機左右拖曳，一次選一整段。',ok:()=>state.extra.length>=1,hl:'tl'},
+    {t:'清除選取',b:'按時間軸上的「清除選取」，回到全場所有的球。',ok:()=>tut.flags.has('clear'),hl:'tl'},
+    {t:'移動視窗',b:'扳機按住任一個視窗的標題列，拖到你喜歡的位置再放開。',ok:()=>tut.flags.has('drag')},
+    {t:'完成！',b:'你已經學會所有基本操作。想再看一次教學，按下方時間軸上的「教學」即可。'}];
+  function drawTut(g,w,R){const st=TS[tut.i],n=TS.length;let y=18;
+    for(let k=0;k<n;k++){g.fillStyle=k<tut.i?C.line:(k===tut.i?'#ffa24a':'#2a3a50');g.fillRect(24+k*((w-48)/n),y,(w-48)/n-6,8)}y+=46;
+    g.fillStyle=C.sub;g.font=F(24,1);g.fillText(tut.i===0||tut.i===n-1?'VR 教學':`步驟 ${tut.i} / ${n-2}`,24,y);y+=50;
+    g.fillStyle=C.txt;g.font=F(44,1);g.fillText(st.t,24,y);y+=20;
+    g.font=F(30);g.fillStyle='#d6e2f2';y=wrap(g,st.b,24,y+36,w-48,44);
+    if(st.ok){y+=4;if(tut.done){g.fillStyle='#3ddc84';g.font=F(32,1);g.fillText('✓ 做得好！',24,y+30)}else{g.fillStyle='#ffa24a';g.font=F(26,1);g.fillText('● 等你操作中…',24,y+30)}y+=48}
+    y+=14;const bw=200,bh=70;
+    if(tut.i>0&&tut.i<n-1)btn(g,R,24,y,bw,bh,'上一步',false,()=>goTut(tut.i-1),28);
+    if(tut.i<n-1)btn(g,R,w/2-bw/2,y,bw,bh,'跳過教學',false,()=>endTut('跳過'),28);
+    btn(g,R,w-24-bw-40,y,bw+40,bh,tut.i===n-1?'開始使用':(st.ok&&!tut.done?'略過這步':'下一步'),true,()=>tut.i===n-1?endTut('完成'):goTut(tut.i+1),28);
+    return y+bh+10}
+  const tw=win({id:'tut',w:1000,h:700,arc:[0,1.4,0.7,0],title:()=>'VR 新手教學',draw:drawTut,handheld:true,fixed:true,hdr:'#ffa24a',bgc:'rgba(8,14,24,0.96)'});
+  rig.add(tw.grp);tw.grp.visible=false;[tw.hm,tw.bm].forEach(m=>{m.material.depthTest=false;m.renderOrder+=20});
+  function setHL(){const id=TS[tut.i]&&TS[tut.i].hl;for(const V of wins){const on=tut.on&&V.id===id;if(!!V.hl!==on){V.hl=on;drawHead(V)}}}
+  function goTut(i){tut.i=Math.max(0,Math.min(TS.length-1,i));tut.done=false;tut.flags.clear();
+    tut.base={sel:state.selected,pos:rig.position.clone(),rot:rig.rotation.y};setHL();redraw(tw);log('VR 教學',`步驟 ${tut.i}：${TS[tut.i].t}`)}
+  function startTut(){tut.on=true;tut.yaw=null;tw.grp.visible=true;help3.m.visible=false;goTut(0)}
+  function endTut(how){tut.on=false;tw.grp.visible=false;setHL();log('VR 教學',how+'（停在步驟 '+tut.i+'）')}
+  const _hp=new THREE.Vector3(),_he=new THREE.Euler();let hlT=0;
+  function tutTick(now){if(!tut.on)return;const st=TS[tut.i];
+    if(st.ok&&!tut.done&&st.ok()){tut.done=true;tut.doneAt=now;redraw(tw);if(navigator.vibrate)try{navigator.vibrate(30)}catch(e){}}
+    if(tut.done&&now-tut.doneAt>1200)goTut(tut.i+1);
+    // 教學卡跟著頭部方向：偏離超過 30° 才慢慢轉回正前方，放在視線稍下方
+    _he.setFromQuaternion(camera.quaternion,'YXZ');const yaw=_he.y;if(tut.yaw===null)tut.yaw=yaw;
+    let dlt=yaw-tut.yaw;dlt=Math.atan2(Math.sin(dlt),Math.cos(dlt));if(Math.abs(dlt)>0.52)tut.yaw+=dlt*0.06;
+    _hp.copy(camera.position);tw.grp.position.set(_hp.x-Math.sin(tut.yaw)*0.75,_hp.y-0.1,_hp.z-Math.cos(tut.yaw)*0.75);tw.grp.rotation.set(-0.12,tut.yaw,0,'YXZ');
+    // 目標視窗標題列閃爍；手把步驟讓提示放大
+    if(now-hlT>450){hlT=now;for(const V of wins)if(V.hl){V.hlOn=!V.hlOn;drawHead(V)}}
+    hint.scale.setScalar(st.hand&&!handOpen.menu&&!handOpen.q?1.4+0.2*Math.sin(now/150):1)}
   let opened=false;
   help3.m.material.depthTest=false;help3.m.renderOrder=1001;
   function show(on){hud.visible=on;dots.forEach(d=>d.visible=false);if(on){help3.m.position.set(0,1.5,-0.6);help3.m.rotation.set(0,0,0);handOpen={menu:false,q:false};prevBtn={};layoutHand();
       fitted=false;hud.position.y=0;
-      if(!opened){opened=true;open2.forEach(t=>TAB_NAMES[t]&&openChart(t))}dirty=true;last=performance.now()}else{for(const [c,g0] of grab){g0.parent.attach(g0.obj)}grab.clear();hint.visible=false;menu.m.visible=false;qw.grp.visible=false}}
-  return {meshes,click,update,show,dirty:()=>{dirty=true},wins,charts,openChart,closeChart,release}
+      startTut();
+      if(!opened){opened=true;open2.forEach(t=>TAB_NAMES[t]&&openChart(t))}dirty=true;last=performance.now()}else{for(const [c,g0] of grab){g0.parent.attach(g0.obj)}grab.clear();hint.visible=false;menu.m.visible=false;qw.grp.visible=false;if(tut.on)endTut('離開 VR')}}
+  return {tut,startTut,endTut,goTut,meshes,click,update,show,dirty:()=>{dirty=true},wins,charts,openChart,closeChart,release}
 })();
 globalThis.VRW=VRW;
 
