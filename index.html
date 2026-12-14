@@ -832,7 +832,7 @@ for(let i=0;i<2;i++){const c=renderer.xr.getController(i);
 function xrHit(c){tmpM.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(tmpM);
   return ray.intersectObjects([...(globalThis.VRW?VRW.meshes():[]),...(menu.m.visible?[menu.m]:[]),...pads.filter(p=>p.visible),...shownPicks()],false)[0]}
 function menuBtnAt(uv){const x=uv.x*1024,y=(1-uv.y)*700;return MB.findIndex(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)}
-function onXRSelect(c){if(help3.m.visible){help3.m.visible=false;return}const h=xrHit(c);if(!h)return;
+function onXRSelect(c){if(help3.m.visible){help3.m.visible=false;return}const h=xrHit(c);if(globalThis.VRW&&VRW.tutTrigger(h,c))return;if(!h)return;
   if(h.object.userData.vrw){VRW.click(h,c);return}
   if(h.object===menu.m){const i=menuBtnAt(h.uv);if(i>=0){MB[i].act();log('VR 選單',MB[i].label());drawMenu()}}
   else if(h.object.userData.view)setView(h.object.userData.view);
@@ -1707,14 +1707,14 @@ const VRW=(()=>{
   const TS=[
     {t:'歡迎來到 VR 投球分析',b:'這個教學大約 2 分鐘，帶你看懂畫面並學會基本操作。每完成一個動作會自動進到下一步，也可以隨時跳過。'},
     {t:'選一顆球',b:'用右手手把的射線指向場上的任一顆球或軌跡，按下扳機選取。',ok:()=>state.selected!=null&&state.selected!==tut.base.sel},
-    {t:'看記分板',b:'正上方的記分板會顯示選取那一球的比分、局數、B／S／O、球速，以及裁判與科技的判定。看完按「下一步」。',hl:'board'},
+    {t:'看記分板',b:'正上方的記分板會顯示選取那一球的比分、局數、B／S／O、球速，以及裁判與科技的判定。',hl:'board',at:['board','below']},
     {t:'移動',b:'推左手搖桿，往前、後、左、右移動看看。',ok:()=>rig.position.distanceTo(tut.base.pos)>0.5},
     {t:'轉向',b:'把右手搖桿往左或往右推一下，視角會轉 30 度。',ok:()=>Math.abs(rig.rotation.y-tut.base.rot)>0.1},
-    {t:'控制面板',b:'按左手的 X 鍵，控制面板會出現在左手上方，可以切換視角、重播、暫停。用右手射線點按鈕，再按一次 X 就收起。',ok:()=>handOpen.menu,hand:true},
-    {t:'語言查詢',b:'按左手的 Y 鍵打開語言查詢，再用右手點任一個常用查詢試試看。',ok:()=>tut.flags.has('query'),hand:true},
-    {t:'2D 分析圖表',b:'在右邊的「2D 分析圖表」點一個按鈕，開啟或關閉一張圖表。可以同時開好幾張。',ok:()=>tut.flags.has('chart'),hl:'2d'},
-    {t:'一次選多個打席',b:'在下方時間軸點兩個不同的打席，兩段都會被選取。也可以按住扳機左右拖曳，一次選一整段。',ok:()=>state.extra.length>=1,hl:'tl'},
-    {t:'清除選取',b:'按時間軸上的「清除選取」，回到全場所有的球。',ok:()=>tut.flags.has('clear'),hl:'tl'},
+    {t:'控制面板',b:'按左手的 X 鍵，控制面板會出現在左手上方，可以切換視角、重播、暫停。用右手射線點按鈕，再按一次 X 就收起。',ok:()=>handOpen.menu,hand:true,at:['hand']},
+    {t:'語言查詢',b:'按左手的 Y 鍵打開語言查詢，再用右手點任一個常用查詢試試看。',ok:()=>tut.flags.has('query'),hand:true,at:['hand']},
+    {t:'2D 分析圖表',b:'在右邊的「2D 分析圖表」點一個按鈕，開啟或關閉一張圖表。可以同時開好幾張。',ok:()=>tut.flags.has('chart'),hl:'2d',at:['2d','below']},
+    {t:'一次選多個打席',b:'在下方時間軸點兩個不同的打席，兩段都會被選取。也可以按住扳機左右拖曳，一次選一整段。',ok:()=>state.extra.length>=1,hl:'tl',at:['tl','above']},
+    {t:'清除選取',b:'按時間軸上的「清除選取」，回到全場所有的球。',ok:()=>tut.flags.has('clear'),hl:'tl',at:['tl','above']},
     {t:'移動視窗',b:'扳機按住任一個視窗的標題列，拖到你喜歡的位置再放開。',ok:()=>tut.flags.has('drag')},
     {t:'完成！',b:'你已經學會所有基本操作。想再看一次教學，按下方時間軸上的「教學」即可。'}];
   function drawTut(g,w,R){const st=TS[tut.i],n=TS.length;let y=18;
@@ -1722,27 +1722,44 @@ const VRW=(()=>{
     g.fillStyle=C.sub;g.font=F(24,1);g.fillText(tut.i===0||tut.i===n-1?'VR 教學':`步驟 ${tut.i} / ${n-2}`,24,y);y+=50;
     g.fillStyle=C.txt;g.font=F(44,1);g.fillText(st.t,24,y);y+=20;
     g.font=F(30);g.fillStyle='#d6e2f2';y=wrap(g,st.b,24,y+36,w-48,44);
-    if(st.ok){y+=4;if(tut.done){g.fillStyle='#3ddc84';g.font=F(32,1);g.fillText('✓ 做得好！',24,y+30)}else{g.fillStyle='#ffa24a';g.font=F(26,1);g.fillText('● 等你操作中…',24,y+30)}y+=48}
+    y+=4;if(st.ok&&tut.done){g.fillStyle='#3ddc84';g.font=F(32,1);g.fillText('✓ 做得好！',24,y+30)}else if(st.ok){g.fillStyle='#ffa24a';g.font=F(26,1);y=wrap(g,'● 完成上面的動作就會自動進到下一步（想略過：指向空白處按扳機）',24,y+30,w-48,36)-30}
+    else{g.fillStyle='#1fe0c0';g.font=F(30,1);g.fillText(tut.i===n-1?'▶ 按扳機開始使用':'▶ 按扳機繼續',24,y+30)}y+=48;
     y+=14;const bw=200,bh=70;
     if(tut.i>0&&tut.i<n-1)btn(g,R,24,y,bw,bh,'上一步',false,()=>goTut(tut.i-1),28);
     if(tut.i<n-1)btn(g,R,w/2-bw/2,y,bw,bh,'跳過教學',false,()=>endTut('跳過'),28);
     btn(g,R,w-24-bw-40,y,bw+40,bh,tut.i===n-1?'開始使用':(st.ok&&!tut.done?'略過這步':'下一步'),true,()=>tut.i===n-1?endTut('完成'):goTut(tut.i+1),28);
     return y+bh+10}
   const tw=win({id:'tut',w:1000,h:700,arc:[0,1.4,0.7,0],title:()=>'VR 新手教學',draw:drawTut,handheld:true,fixed:true,hdr:'#ffa24a',bgc:'rgba(8,14,24,0.96)'});
-  rig.add(tw.grp);tw.grp.visible=false;[tw.hm,tw.bm].forEach(m=>{m.material.depthTest=false;m.renderOrder+=20});
+  rig.add(tw.grp);tw.grp.visible=false;tw.grp.scale.setScalar(0.85);[tw.hm,tw.bm].forEach(m=>{m.material.depthTest=false;m.renderOrder+=20});
   function setHL(){const id=TS[tut.i]&&TS[tut.i].hl;for(const V of wins){const on=tut.on&&V.id===id;if(!!V.hl!==on){V.hl=on;drawHead(V)}}}
-  function goTut(i){tut.i=Math.max(0,Math.min(TS.length-1,i));tut.done=false;tut.flags.clear();
+  function goTut(i){if(TS[i]&&(TS[i].at||['front'])[0]!==((TS[tut.i]||{}).at||['front'])[0])tw.placed=false;tut.i=Math.max(0,Math.min(TS.length-1,i));tut.done=false;tut.flags.clear();
     tut.base={sel:state.selected,pos:rig.position.clone(),rot:rig.rotation.y};setHL();redraw(tw);log('VR 教學',`步驟 ${tut.i}：${TS[tut.i].t}`)}
+  function nextTut(how){if(tut.i>=TS.length-1)endTut('完成');else{log('VR 教學',how||'下一步');goTut(tut.i+1)}}
+  function tutTrigger(h,c){if(!tut.on)return false;
+    if(!h){nextTut('扳機');return true}
+    if(h.object===tw.hm||h.object===tw.bm){const r=regAt(tw,h.object.userData.part,h.uv);if(r&&!r.title)r.act();else nextTut('扳機');return true}
+    return false}
   function startTut(){tut.on=true;tut.yaw=null;tw.grp.visible=true;help3.m.visible=false;goTut(0)}
   function endTut(how){tut.on=false;tw.grp.visible=false;setHL();log('VR 教學',how+'（停在步驟 '+tut.i+'）')}
   const _hp=new THREE.Vector3(),_he=new THREE.Euler();let hlT=0;
+  const _b=new THREE.Box3(),_tc=new THREE.Vector3(),_tg=new THREE.Vector3(),_cw=new THREE.Vector3(),_rt=new THREE.Vector3(),_up=new THREE.Vector3(0,1,0);
+  function placeTut(st){camera.getWorldPosition(_cw);const cardH=(HDR+tw.usedH)*PX*tw.grp.scale.y,at=st.at||['front'];let k=0.12;
+    if(at[0]==='hand'){const c=leftCtrl();if(!c)return;c.getWorldPosition(_tg);_rt.set(1,0,0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));_rt.y=0;_rt.normalize();
+      _tg.addScaledVector(_rt,0.42).add(_up.clone().multiplyScalar(0.32+cardH*0.5));k=0.25}
+    else if(at[0]==='front'){_he.setFromQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()),'YXZ');const yaw=_he.y;if(tut.yaw===null)tut.yaw=yaw;
+      let dlt=yaw-tut.yaw;dlt=Math.atan2(Math.sin(dlt),Math.cos(dlt));if(Math.abs(dlt)>0.52)tut.yaw+=dlt*0.06;
+      _tg.set(_cw.x-Math.sin(tut.yaw)*0.75,_cw.y-0.08,_cw.z-Math.cos(tut.yaw)*0.75)}
+    else{const V=wins.find(w0=>w0.id===at[0]);if(!V)return;_b.setFromObject(V.grp);_b.getCenter(_tc);
+      const toCam=_cw.clone().sub(_tc);toCam.y=0;toCam.normalize();
+      _tg.set(_tc.x,0,_tc.z).addScaledVector(toCam,0.18);
+      _tg.y=at[1]==='above'?_b.max.y+0.05+cardH:_b.min.y-0.05;
+      if(at[1]==='below'&&_tg.y-cardH<0.4)_tg.y=0.4+cardH}
+    rig.worldToLocal(_tg);if(!tw.placed){tw.grp.position.copy(_tg);tw.placed=true}else tw.grp.position.lerp(_tg,k);
+    tw.grp.lookAt(_cw)}
   function tutTick(now){if(!tut.on)return;const st=TS[tut.i];
     if(st.ok&&!tut.done&&st.ok()){tut.done=true;tut.doneAt=now;redraw(tw);if(navigator.vibrate)try{navigator.vibrate(30)}catch(e){}}
     if(tut.done&&now-tut.doneAt>1200)goTut(tut.i+1);
-    // 教學卡跟著頭部方向：偏離超過 30° 才慢慢轉回正前方，放在視線稍下方
-    _he.setFromQuaternion(camera.quaternion,'YXZ');const yaw=_he.y;if(tut.yaw===null)tut.yaw=yaw;
-    let dlt=yaw-tut.yaw;dlt=Math.atan2(Math.sin(dlt),Math.cos(dlt));if(Math.abs(dlt)>0.52)tut.yaw+=dlt*0.06;
-    _hp.copy(camera.position);tw.grp.position.set(_hp.x-Math.sin(tut.yaw)*0.75,_hp.y-0.1,_hp.z-Math.cos(tut.yaw)*0.75);tw.grp.rotation.set(-0.12,tut.yaw,0,'YXZ');
+    placeTut(TS[tut.i]);
     // 目標視窗標題列閃爍；手把步驟讓提示放大
     if(now-hlT>450){hlT=now;for(const V of wins)if(V.hl){V.hlOn=!V.hlOn;drawHead(V)}}
     hint.scale.setScalar(st.hand&&!handOpen.menu&&!handOpen.q?1.4+0.2*Math.sin(now/150):1)}
@@ -1752,7 +1769,7 @@ const VRW=(()=>{
       fitted=false;hud.position.y=0;
       startTut();
       if(!opened){opened=true;open2.forEach(t=>TAB_NAMES[t]&&openChart(t))}dirty=true;last=performance.now()}else{for(const [c,g0] of grab){g0.parent.attach(g0.obj)}grab.clear();hint.visible=false;menu.m.visible=false;qw.grp.visible=false;if(tut.on)endTut('離開 VR')}}
-  return {tut,startTut,endTut,goTut,meshes,click,update,show,dirty:()=>{dirty=true},wins,charts,openChart,closeChart,release}
+  return {tut,tutTrigger,startTut,endTut,goTut,meshes,click,update,show,dirty:()=>{dirty=true},wins,charts,openChart,closeChart,release}
 })();
 globalThis.VRW=VRW;
 
